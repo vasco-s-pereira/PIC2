@@ -68,9 +68,9 @@ Phase 1 commands are unchanged, for example `python experiments/compare.py --con
 
 ## Measured results
 
-Three seeds (0, 1, 2), small models, training lengths 16, 24, and 32. Content accuracy ignores background tokens on the motif tasks; on stretch it equals token accuracy. Each cell is the mean over seeds of the mean over evaluated length pairs, plus or minus the sample standard deviation across seeds. Source files: `runs/signal_*_s*/results.json` and `experiments/out/signal_seeds.json`.
+The baseline comparison below is the earlier three-seed run, before the reverse fix. Content accuracy ignores background tokens on the motif tasks; on stretch it equals token accuracy. Each cell is the mean over seeds of the mean over evaluated length pairs, plus or minus the sample standard deviation across seeds. Source files: `runs/signal_*_s*/results.json` and `experiments/out/signal_seeds.json`.
 
-Mean content accuracy:
+Mean content accuracy, before the reverse fix:
 
 | Task | Signal diffusion | Signal diffusion at length 40 | Masked canvas, one model per length | Index seq2seq, free generation |
 | --- | ---: | ---: | ---: | ---: |
@@ -78,7 +78,47 @@ Mean content accuracy:
 | stretch | 0.959 ± 0.027 | 0.942 ± 0.036 | 1.000 ± 0.000 | 0.461 ± 0.000 |
 | motif | 0.903 ± 0.041 | 0.864 ± 0.047 | 0.940 ± 0.005 | 0.367 ± 0.003 |
 
-Reverse is not stable. Content accuracy was 0.875, 0.169, and 0.149 on seeds 0, 1, and 2. The earlier one-seed reverse result, 0.875, is seed 0 only. Motif and stretch stayed in a narrower range. On motif, length 40 content accuracy was 0.864 ± 0.047, and exact match at length 40 was 0.028 ± 0.007.
+Reverse content accuracy was 0.875, 0.169, and 0.149 on seeds 0, 1, and 2. On motif, length 40 content accuracy was 0.864 ± 0.047, and exact match at length 40 was 0.028 ± 0.007.
+
+### Why reverse seeds 1 and 2 collapsed
+
+Codec pretraining itself was not the failure. After the same 800 reconstruction steps, seeds 0, 1, and 2 all reconstructed the reverse target at content accuracy about 1.000, and the coefficient standard deviation was about 0.53 on each seed.
+
+The collapse happened during diffusion training. After that training, reading the codec's own encoding of the target back to tokens gave content accuracy 0.126, 0.023, and 0.002. Coefficient standard deviation rose to 0.661, 0.884, and 0.875. Seed 0 still used the source: swapping in another source gave content accuracy 0.896 against that source's reverse, and a zero source gave 0.045. Seeds 1 and 2 also changed their output when the source changed, but content accuracy stayed at 0.171 and 0.154. Giving those denoisers the true target coefficients at diffusion step 0 produced content accuracy 0.180 and 0.161. Seed 1 almost never emitted token 3. Seed 2 over-emitted token 5. The failed seeds did not ignore the source and did not explode. The codec stopped being a readable token code, and the denoiser did not learn the reverse map in that code.
+
+Keeping a reconstruction loss during diffusion fixed that. On seeds 0 through 4, reverse content accuracy was 0.912, 0.931, 0.904, 0.924, and 0.915, mean 0.917 ± 0.010. Length 40 content accuracy was 0.886 ± 0.011. Exact match was 0.299 ± 0.019, and 0.027 ± 0.005 at length 40. After this training, reverse seed 1 reconstructed its target at content accuracy 0.999. These reverse runs did not retrain the baselines. The baseline columns above are the earlier measurements.
+
+The same reconstruction loss was then tried on stretch and motif, seeds 0, 1, and 2. Stretch content accuracy was 0.952 ± 0.014, against 0.959 ± 0.027 before. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035, and length 16 exact match fell from 0.925 ± 0.130 to 0.667 ± 0.000. Motif content accuracy was 0.900 ± 0.017, against 0.903 ± 0.041 before. Motif exact match was 0.339 ± 0.021, against 0.354 ± 0.031. The reverse recipe therefore uses the reconstruction loss. Stretch and motif keep the earlier recipe.
+
+### Boundary errors, before and after
+
+Motif exact match, mean ± sample standard deviation over seeds 0, 1, and 2:
+
+| Length | Content before | Exact before | Content after training at length 40 | Exact after training at length 40 |
+| --- | ---: | ---: | ---: | ---: |
+| 16 | 0.943 ± 0.038 | 0.737 ± 0.051 | 0.950 ± 0.010 | 0.650 ± 0.031 |
+| 24 | 0.899 ± 0.040 | 0.408 ± 0.055 | 0.927 ± 0.015 | 0.385 ± 0.040 |
+| 32 | 0.905 ± 0.041 | 0.242 ± 0.015 | 0.930 ± 0.017 | 0.307 ± 0.051 |
+| 40 | 0.864 ± 0.047 | 0.028 ± 0.007 | 0.905 ± 0.021 | 0.102 ± 0.023 |
+
+The after columns trained with lengths 16, 24, 32, and 40, and with the reconstruction loss. Length 40 was therefore seen during training. Length 40 exact match rose, and length 16 exact match fell.
+
+The cause has two parts. First, the codec after the original diffusion training could still recover motif events, content accuracy 1.000, but it could not read the same target back exactly: oracle exact match on motif seed 0 was 0.781, 0.277, 0.016, and 0.002 at lengths 16, 24, 32, and 40. A codec trained only to reconstruct, with the same 16 basis functions, reached oracle exact match 0.885 at length 40. Narrowing the basis width from 0.0625 to 0.03 lowered that fresh-codec exact match to 0.574. Raising the basis count to 32 raised it to 0.998. The original training had spoiled a readout that the basis can otherwise do.
+
+Second, repairing the codec did not repair the samples. With the reconstruction loss, motif seed 0 oracle exact match at length 40 was 0.830, but sample exact match stayed at 0.024. On the original motif seed 0 model, every labelled event was still present at length 40, and the mean absolute error of the event center was 0.0116. The length-40 grid step is 0.025. The signed center error averaged -0.0003, so the shift is scatter rather than a constant bias. 0.350 of events were off by more than half a grid step.
+
+Other attempts, motif seed 0 unless noted:
+
+| Attempt | Content | Exact | Length 40 exact |
+| --- | ---: | ---: | ---: |
+| Original motif seed 0 | 0.927 | 0.360 | 0.027 |
+| Reconstruction loss | 0.881 | 0.325 | 0.024 |
+| 32 basis functions, with reconstruction loss | 0.935 | 0.246 | 0.012 |
+| Train for 6000 diffusion steps | 0.932 | 0.311 | 0.022 |
+| Event-center loss | 0.933 | 0.337 | 0.031 |
+| Train at length 40 | 0.914 | 0.355 | 0.097 |
+
+The 32-basis model reconstructed its own targets at oracle exact match 0.996 at length 40, and its samples were worse. A sharper readout turned the remaining denoising error into more token errors. Reverse seed 0, with the reconstruction loss and length 40 in training, reached length 40 exact match 0.070, against 0.029 with the reconstruction loss alone. That reverse check is one seed.
 
 The masked canvas cannot emit a length other than the canvas it was built with. The comparison trains one masked model per evaluated length, including 16, 24, and 40, each for the same number of steps. Padding a short target onto a longer canvas would score the padding, and cutting a length-32 canvas would misplace tokens whose index depends on length. Each masked model is trained at the length it is scored on, including length 40. The signal model is not trained at length 40. On that protocol the masked models are more accurate than the signal model at every length measured here. Masked content accuracy at lengths 16, 24, 32, and 40 was 0.966, 0.934, 0.960, and 0.914 on reverse; 1.000 at every length on stretch; and 0.967, 0.931, 0.947, and 0.915 on motif.
 
@@ -121,8 +161,9 @@ A later check froze the codec during reverse training on seed 1. Content accurac
 
 ## What is still open
 
-- Reverse training that works on more than one seed. The length head does not fix that.
-- Exact match, especially at length 40. Boundary reweighting and neighbour smoothing did not fix it.
+- Exact match at length 40. Training at length 40 raised motif exact match from 0.028 ± 0.007 to 0.102 ± 0.023, and length 40 was then a training length. Content accuracy stayed much higher than exact match.
+- The reconstruction loss is the reverse recipe. On stretch it lowered exact match. It is not the stretch or motif default.
+- The length-head numbers above are from the run before the reverse fix. They were not rerun.
 - Index free generation. Teacher forcing is higher than the free-running score under the matched step budget.
 - Real text. A later experiment would train the same coefficient diffusion on a small subword corpus, read the denoised signal out at the gold length and at a predicted length, and compare token accuracy, exact match, and length error with a masked canvas and an autoregressive baseline. That experiment has not been run.
 - The Phase 1 items already listed on the explainer: constant-difficulty length sweeps, the short-length conditioning failure, and truncated readouts at the edges of \([0, 1]\).
@@ -153,3 +194,11 @@ Proposed, not implemented:
 - Compare against a block diffusion baseline that can grow length by appending a fixed canvas.
 - Score alignment in continuous time (event time error) in addition to token accuracy, so a correct event at a slightly different index is not counted only as a token error.
 - A readout that predicts event edges, rather than an independent token at each grid point, aimed at the exact-match gap.
+
+Tried after the boundary diagnosis, and not adopted as the default:
+
+- Reconstruction loss on motif. It restored oracle exact match at length 40 from 0.002 to 0.830 on seed 0, and sample exact match stayed at 0.024.
+- 32 basis functions. Oracle exact match at length 40 was 0.996, and sample exact match fell to 0.012.
+- Twice as many diffusion steps. Length 40 exact match was 0.022.
+- An event-center loss. Length 40 exact match was 0.031, and the mean event-time error was 0.0182.
+- Training at length 40. Length 40 exact match rose to 0.102 ± 0.023 over three seeds, and length 16 exact match fell to 0.650 ± 0.031.

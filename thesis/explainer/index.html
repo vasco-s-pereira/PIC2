@@ -112,8 +112,8 @@
   <li><b>Thesis goal:</b> build diffusion models for language that do not fix the output length in advance. Discrete language diffusion is limited because every sample lives on a fixed lattice of token slots. The idea is to represent sequences as continuous-time vector signals, diffuse those signals, and then decode a sequence of any length.</li>
   <li><b>Key ingredient:</b> continuous-time attention from the ∞-former. It turns a sequence of \(K\) hidden states into a smooth signal \(\bar X(t)\) on \(t\in[0,1]\), and lets each query read from that signal with a Gaussian density.</li>
   <li><b>Where we are:</b> Phase&nbsp;1 validates that backbone. On a synthetic classifier with a known Bayes-optimal ceiling, continuous attention matches discrete softmax to within about 1 point (0.860 vs 0.864 on the position-only task; ceiling 0.869), and with fixed \(N_b=32\) it is 6× faster at \(K=2048\).</li>
-  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. Over seeds 0, 1 and 2, mean content accuracy is 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. Reverse failed on seeds 1 and 2. A length head recovers a length written into the source. A masked canvas trained separately at each length is more accurate than the signal model on these tasks.</li>
-  <li><b>What is left:</b> reverse training that works across seeds, exact match at length 40, index free generation, real text, and the Phase&nbsp;1 checks that were already open.</li>
+  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. Before the reverse fix, three-seed content accuracy was 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. After a reconstruction loss, reverse content accuracy on seeds 0 through 4 was 0.917 ± 0.010. Training motif at length 40 raised length-40 exact match from 0.028 ± 0.007 to 0.102 ± 0.023.</li>
+  <li><b>What is left:</b> exact match at length 40, index free generation, real text, and the Phase&nbsp;1 checks that were already open.</li>
 </ul>
 </div>
 </section>
@@ -451,7 +451,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <p>Three synthetic tasks define content as a function of \(t\in[0,1]\). <b>Stretch</b> is a ramp of token ids. <b>Motif</b> paints a few labelled events onto the grid. <b>Reverse</b> mirrors those event times, so copying the source in time order fails. Training lengths are 16, 24 and 32. Evaluation denoises once and reads the same signal at 16, 24, 32 and 40.</p>
 <figure>
   <img src="img/signal_pipeline.png" alt="signal pipeline results">
-  <figcaption><b>Figure 16.</b> Mean content accuracy over seeds 0, 1 and 2, against target length. Each masked canvas was trained at the length it is scored on. The signal model is read out at every length, including length 40, which was not a training length. The reverse curve is pulled down by seeds 1 and 2.</figcaption>
+  <figcaption><b>Figure 16.</b> The comparison before the reverse fix. Mean content accuracy over seeds 0, 1 and 2, against target length. Each masked canvas was trained at the length it is scored on. The reverse curve is pulled down by seeds 1 and 2.</figcaption>
 </figure>
 <table>
   <tr><th>Task</th><th>Signal diffusion</th><th>Length 40</th><th>Masked canvas, per length</th><th>Index seq2seq</th></tr>
@@ -460,6 +460,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td>motif</td><td class="num">0.903 ± 0.041</td><td class="num">0.864 ± 0.047</td><td class="num">0.940 ± 0.005</td><td class="num">0.367 ± 0.003</td></tr>
 </table>
 <p>Numbers are mean content accuracy, plus or minus the sample standard deviation across three seeds. Reverse content accuracy was 0.875, 0.169 and 0.149. The masked baseline is one model per length, because a canvas cannot emit another length and padding would score the pad. Those canvases were trained at the scored length, including 40. The signal model was not trained at length 40.</p>
+<p>The reverse failure was not the codec pretraining. Seeds 0, 1 and 2 all reconstructed the target at content accuracy about 1.000 before diffusion. After diffusion, that reconstruction content fell to 0.126, 0.023 and 0.002, and the coefficient standard deviation rose from about 0.53 to 0.661, 0.884 and 0.875. Seed 0 still followed a swapped source, content 0.896. Seeds 1 and 2 still changed with the source, but content stayed near 0.16. A reconstruction loss during diffusion then gave reverse content accuracy 0.912, 0.931, 0.904, 0.924 and 0.915 on seeds 0 through 4, mean 0.917 ± 0.010. The same loss left stretch content at 0.952 ± 0.014 and motif content at 0.900 ± 0.017. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</p>
+<p>On the original motif seed 0 model, the codec could recover event content and still failed exact reconstruction: oracle exact match at length 40 was 0.002. A reconstruction-only codec with the same 16 bases reached 0.885. After the reconstruction loss, oracle exact match was 0.830 and sample exact match was 0.024. Event centers at length 40 were off by 0.0116 on average, against a grid step of 0.025, with no labelled event missing. Training motif at length 40, seeds 0, 1 and 2, changed exact match from 0.737, 0.408, 0.242 and 0.028 to 0.650 ± 0.031, 0.385 ± 0.040, 0.307 ± 0.051 and 0.102 ± 0.023 at lengths 16, 24, 32 and 40. Length 40 was then a training length.</p>
 <p>When the first event label names the length, a length head predicted it with accuracy 0.998 ± 0.002 on reverse and 0.988 ± 0.011 on motif. Motif content accuracy was 0.913 ± 0.014 with the given length and 0.902 ± 0.016 with the predicted length. Reverse content accuracy with the given length was 0.734 ± 0.137, because that task still varied across seeds.</p>
 <p>Exact match is much lower than content accuracy. On motif, mean errors per sequence rose from 0.383 ± 0.104 at length 16 to 2.726 ± 0.132 at length 40, and 0.965 ± 0.017 of the length-40 errors sat on an event boundary. Exact match at length 40 was 0.028 ± 0.007. Weighting boundary tokens in the loss, on motif seed 0, lowered content accuracy from 0.927 to 0.891 and exact match from 0.360 to 0.337.</p>
 <p>The index model received the same number of updates as the diffusion model. On seed 0, teacher-forced content accuracy was 0.777 on reverse, 0.908 on stretch and 0.753 on motif, while free generation was 0.364, 0.461 and 0.345. The reported index score is free generation.</p>
@@ -481,6 +483,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>A token loss on the denoised signal, after coefficient error alone ignored the events.</li>
   <li>A length head, on tasks where the first event label names the output length. Length accuracy was about 0.99.</li>
   <li>One masked canvas per evaluated length, including 16, 24 and 40.</li>
+  <li>A reconstruction loss during reverse diffusion. Five seeds reached content accuracy 0.917 ± 0.010.</li>
 </ul>
 </div>
 <div class="card">
@@ -489,6 +492,10 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>Boundary-weighted token loss on motif seed 0. Content accuracy fell from 0.927 to 0.891.</li>
   <li>Neighbour smoothing after readout. It removed short events.</li>
   <li>Freezing the codec on reverse seed 1. Content accuracy rose from 0.169 to 0.597, not to the seed-0 level.</li>
+  <li>Reconstruction loss on stretch. Exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</li>
+  <li>32 basis functions on motif seed 0. Length-40 oracle exact match was 0.996, and sample exact match was 0.012.</li>
+  <li>6000 diffusion steps, and an event-center loss. Length-40 exact match was 0.022 and 0.031.</li>
+  <li>Training motif at length 40. Length-40 exact match rose to 0.102 ± 0.023, and length-16 exact match fell to 0.650 ± 0.031.</li>
 </ul>
 </div>
 <div class="card">
