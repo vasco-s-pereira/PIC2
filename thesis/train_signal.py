@@ -187,6 +187,17 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         # If the codec is frozen, gradients still flow from this loss into x0_hat.
         loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
         loss = loss_diff + loss_tok
+        # Diffusion training otherwise lets the codec forget how to reconstruct tokens.
+        # On reverse that collapse coincided with the failed seeds; on motif the same
+        # codec, after training, could no longer read an event boundary back exactly.
+        recon_weight = float(cfg.get("recon_weight", 0.0))
+        if recon_weight and not cfg.get("freeze_codec"):
+            loss_recon = F.cross_entropy(
+                codec.reconstruct_logits(src, k_src).reshape(-1, task.vocab_size), src.reshape(-1)
+            ) + F.cross_entropy(
+                codec.reconstruct_logits(tgt, k_tgt).reshape(-1, task.vocab_size), tgt.reshape(-1)
+            )
+            loss = loss + recon_weight * loss_recon
         if length_head is not None:
             choice = task.length_choices.index(k_tgt)
             target = torch.full((src.shape[0],), choice, device=device, dtype=torch.long)
