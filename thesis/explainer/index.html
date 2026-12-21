@@ -94,8 +94,10 @@
   <a class="sub" href="#r-length">6.3 Length generalisation</a>
   <a class="sub" href="#r-cost">6.4 Cost vs K</a>
   <a class="sub" href="#r-ablations">6.5 Ablations</a>
-  <a href="#next">7. Roadmap & open questions</a>
-  <a href="#codemap">8. Code map</a>
+  <a href="#pipeline">7. Signal pipeline, now implemented</a>
+  <a href="#ideas">8. New ideas</a>
+  <a href="#next">9. Still open</a>
+  <a href="#codemap">10. Code map</a>
 </nav>
 
 <main>
@@ -110,7 +112,8 @@
   <li><b>Thesis goal:</b> build diffusion models for language that do not fix the output length in advance. Discrete language diffusion is limited because every sample lives on a fixed lattice of token slots. The idea is to represent sequences as continuous-time vector signals, diffuse those signals, and then decode a sequence of any length.</li>
   <li><b>Key ingredient:</b> continuous-time attention from the ∞-former. It turns a sequence of \(K\) hidden states into a smooth signal \(\bar X(t)\) on \(t\in[0,1]\), and lets each query read from that signal with a Gaussian density.</li>
   <li><b>Where we are:</b> Phase&nbsp;1 validates that backbone. On a synthetic classifier with a known Bayes-optimal ceiling, continuous attention matches discrete softmax to within about 1 point (0.860 vs 0.864 on the position-only task; ceiling 0.869), and with fixed \(N_b=32\) it is 6× faster at \(K=2048\).</li>
-  <li><b>What is left:</b> Phase&nbsp;2 must make the encode/decode maps between tokens and signals solid (including length-free decoding). Phase&nbsp;3 puts a diffusion process on the signal and validates it on small- to medium-scale seq2seq / language experiments.</li>
+  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. Before the reverse fix, three-seed content accuracy was 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. After a reconstruction loss, reverse content accuracy on seeds 0 through 4 was 0.917 ± 0.010. Training motif at length 40 raised length-40 exact match from 0.028 ± 0.007 to 0.102 ± 0.023.</li>
+  <li><b>What is left:</b> exact match at length 40, index free generation, real text, and the Phase&nbsp;1 checks that were already open.</li>
 </ul>
 </div>
 </section>
@@ -124,7 +127,7 @@ This thesis will develop diffusion models for language by leveraging continuous-
 
 <figure>
   <img src="img/roadmap.png" alt="thesis roadmap">
-  <figcaption><b>Figure 1.</b> How the work is organised. Everything implemented and measured so far belongs to Phase&nbsp;1: making continuous-time attention a trustworthy backbone for later diffusion.</figcaption>
+  <figcaption><b>Figure 1.</b> How the work is organised. Phase&nbsp;1 is the classifier study. A first Phase&nbsp;2/3 pipeline is now in the repository and measured in §7. The figure itself still shows the original plan; the text below is the current status.</figcaption>
 </figure>
 
 <div class="grid3">
@@ -133,12 +136,12 @@ This thesis will develop diffusion models for language by leveraging continuous-
     <p>Implement ∞-former-style continuous attention, compare it to discrete softmax on a synthetic task with a known Bayes ceiling, and measure accuracy, length generalisation, and cost.</p>
   </div>
   <div class="card">
-    <h4><span class="badge next">Phase 2</span> Sequences ↔ signals</h4>
-    <p>Turn a token sequence into a continuous signal and decode it back at any length \(K'\). Measure reconstruction quality and length-free sampling before any diffusion is added.</p>
+    <h4><span class="badge done">Phase 2, first version</span> Sequences ↔ signals</h4>
+    <p>The codec in <code>model/signal_codec.py</code> turns tokens into basis coefficients and reads them back at a length chosen by the caller. On stretch and motif, reading the source signal out at its own length is essentially exact.</p>
   </div>
   <div class="card">
-    <h4><span class="badge goal">Phase 3</span> Signal diffusion</h4>
-    <p>Run a continuous diffusion process on the signal (or on its basis coefficients), condition on an input signal for seq2seq, and decode an output of arbitrary length.</p>
+    <h4><span class="badge done">Phase 3, first version</span> Signal diffusion</h4>
+    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. This is synthetic seq2seq, not language modelling.</p>
   </div>
 </div>
 
@@ -443,7 +446,72 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="next">7. Roadmap & open questions</h2>
+<h2 id="pipeline">7. Signal pipeline, now implemented</h2>
+<p>The readout exists because the output we need is still a token sequence. Diffusion runs on the signal so the latent is not a row of \(K\) slots. Decoding is how that latent becomes tokens. Choosing \(K'\) after denoising is how the length stays free.</p>
+<p>Three synthetic tasks define content as a function of \(t\in[0,1]\). <b>Stretch</b> is a ramp of token ids. <b>Motif</b> paints a few labelled events onto the grid. <b>Reverse</b> mirrors those event times, so copying the source in time order fails. Training lengths are 16, 24 and 32. Evaluation denoises once and reads the same signal at 16, 24, 32 and 40.</p>
+<figure>
+  <img src="img/signal_pipeline.png" alt="signal pipeline results">
+  <figcaption><b>Figure 16.</b> The comparison before the reverse fix. Mean content accuracy over seeds 0, 1 and 2, against target length. Each masked canvas was trained at the length it is scored on. The reverse curve is pulled down by seeds 1 and 2.</figcaption>
+</figure>
+<table>
+  <tr><th>Task</th><th>Signal diffusion</th><th>Length 40</th><th>Masked canvas, per length</th><th>Index seq2seq</th></tr>
+  <tr><td>reverse</td><td class="num">0.398 ± 0.413</td><td class="num">0.380 ± 0.399</td><td class="num">0.944 ± 0.007</td><td class="num">0.366 ± 0.016</td></tr>
+  <tr><td>stretch</td><td class="num">0.959 ± 0.027</td><td class="num">0.942 ± 0.036</td><td class="num">1.000 ± 0.000</td><td class="num">0.461 ± 0.000</td></tr>
+  <tr><td>motif</td><td class="num">0.903 ± 0.041</td><td class="num">0.864 ± 0.047</td><td class="num">0.940 ± 0.005</td><td class="num">0.367 ± 0.003</td></tr>
+</table>
+<p>Numbers are mean content accuracy, plus or minus the sample standard deviation across three seeds. Reverse content accuracy was 0.875, 0.169 and 0.149. The masked baseline is one model per length, because a canvas cannot emit another length and padding would score the pad. Those canvases were trained at the scored length, including 40. The signal model was not trained at length 40.</p>
+<p>The reverse failure was not the codec pretraining. Seeds 0, 1 and 2 all reconstructed the target at content accuracy about 1.000 before diffusion. After diffusion, that reconstruction content fell to 0.126, 0.023 and 0.002, and the coefficient standard deviation rose from about 0.53 to 0.661, 0.884 and 0.875. Seed 0 still followed a swapped source, content 0.896. Seeds 1 and 2 still changed with the source, but content stayed near 0.16. A reconstruction loss during diffusion then gave reverse content accuracy 0.912, 0.931, 0.904, 0.924 and 0.915 on seeds 0 through 4, mean 0.917 ± 0.010. The same loss left stretch content at 0.952 ± 0.014 and motif content at 0.900 ± 0.017. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</p>
+<p>On the original motif seed 0 model, the codec could recover event content and still failed exact reconstruction: oracle exact match at length 40 was 0.002. A reconstruction-only codec with the same 16 bases reached 0.885. After the reconstruction loss, oracle exact match was 0.830 and sample exact match was 0.024. Event centers at length 40 were off by 0.0116 on average, against a grid step of 0.025, with no labelled event missing. Training motif at length 40, seeds 0, 1 and 2, changed exact match from 0.737, 0.408, 0.242 and 0.028 to 0.650 ± 0.031, 0.385 ± 0.040, 0.307 ± 0.051 and 0.102 ± 0.023 at lengths 16, 24, 32 and 40. Length 40 was then a training length.</p>
+<p>When the first event label names the length, a length head predicted it with accuracy 0.998 ± 0.002 on reverse and 0.988 ± 0.011 on motif. Motif content accuracy was 0.913 ± 0.014 with the given length and 0.902 ± 0.016 with the predicted length. Reverse content accuracy with the given length was 0.734 ± 0.137, because that task still varied across seeds.</p>
+<p>Exact match is much lower than content accuracy. On motif, mean errors per sequence rose from 0.383 ± 0.104 at length 16 to 2.726 ± 0.132 at length 40, and 0.965 ± 0.017 of the length-40 errors sat on an event boundary. Exact match at length 40 was 0.028 ± 0.007. Weighting boundary tokens in the loss, on motif seed 0, lowered content accuracy from 0.927 to 0.891 and exact match from 0.360 to 0.337.</p>
+<p>The index model received the same number of updates as the diffusion model. On seed 0, teacher-forced content accuracy was 0.777 on reverse, 0.908 on stretch and 0.753 on motif, while free generation was 0.364, 0.461 and 0.345. The reported index score is free generation.</p>
+<div class="callout warn">
+<b>What failed.</b> Predicting noise and dividing by \(\sqrt{\bar\alpha_t}\) made the sampled coefficients explode. Predicting clean coefficients without a token loss predicted mostly background. In the three-seed check, reverse training succeeded on seed 0 and failed on seeds 1 and 2. Freezing the codec on reverse seed 1 raised content accuracy from 0.169 to 0.597, which is still short of seed 0. Neighbour smoothing after readout also failed: on a motif seed-0 check it cut length-16 exact match from 0.998 to 0.188.
+</div>
+<p>Run it with <code>python experiments/run_signal_seeds.py --seeds 0 1 2 --length</code>, then <code>python experiments/diagnose_index.py</code> and <code>python experiments/plot_signal.py</code>.</p>
+
+<!-- ======================================================================= -->
+<h2 id="ideas">8. New ideas</h2>
+<div class="grid2">
+<div class="card">
+<h4>Implemented</h4>
+<ul>
+  <li>Tasks whose content is a function of time, rendered at a length chosen later.</li>
+  <li>Diffusion on basis coefficients \(B\), whose size does not depend on sequence length.</li>
+  <li>One denoised signal, several readout lengths.</li>
+  <li>Clean-coefficient prediction, after noise prediction diverged.</li>
+  <li>A token loss on the denoised signal, after coefficient error alone ignored the events.</li>
+  <li>A length head, on tasks where the first event label names the output length. Length accuracy was about 0.99.</li>
+  <li>One masked canvas per evaluated length, including 16, 24 and 40.</li>
+  <li>A reconstruction loss during reverse diffusion. Five seeds reached content accuracy 0.917 ± 0.010.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Tried, and not used</h4>
+<ul>
+  <li>Boundary-weighted token loss on motif seed 0. Content accuracy fell from 0.927 to 0.891.</li>
+  <li>Neighbour smoothing after readout. It removed short events.</li>
+  <li>Freezing the codec on reverse seed 1. Content accuracy rose from 0.169 to 0.597, not to the seed-0 level.</li>
+  <li>Reconstruction loss on stretch. Exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</li>
+  <li>32 basis functions on motif seed 0. Length-40 oracle exact match was 0.996, and sample exact match was 0.012.</li>
+  <li>6000 diffusion steps, and an event-center loss. Length-40 exact match was 0.022 and 0.031.</li>
+  <li>Training motif at length 40. Length-40 exact match rose to 0.102 ± 0.023, and length-16 exact match fell to 0.650 ± 0.031.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Proposed, not implemented</h4>
+<ul>
+  <li>Mixture or truncated-parabola attention, so one head can mark several events.</li>
+  <li>The same readout on real subword sequences: train on a small corpus, decode at the gold length and at a predicted length, and compare token accuracy, exact match and length error with a masked canvas and an autoregressive baseline.</li>
+  <li>A block-diffusion baseline that grows length by appending a fixed canvas.</li>
+  <li>Event-time error, so a correctly recovered event is not judged only by token index.</li>
+  <li>A readout that predicts event edges, aimed at the exact-match gap.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="next">9. Still open</h2>
 <figure>
   <img src="img/roadmap.png" alt="roadmap again" style="max-width:900px">
 </figure>
@@ -462,7 +530,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h4><span class="badge next">Phase 2</span> Encode / decode</h4>
 <ul>
   <li>Sequence → \(B\) / \(\bar X(t)\) → sequence reconstruction loss.</li>
-  <li>Decode at \(K'\neq K\); measure BLEU / exact-match / length error on synthetic strings.</li>
+  <li>Decode at \(K'\neq K\). Synthetic exact match is measured; it stays low at length 40.</li>
   <li>Decide the token head: local softmax, CTC-style, or iterative decode.</li>
 </ul>
 </div>
@@ -486,7 +554,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="codemap">8. Code map & how to reproduce</h2>
+<h2 id="codemap">10. Code map & how to reproduce</h2>
 <table>
   <tr><th>File</th><th>Role</th></tr>
   <tr><td><code>data/synthetic.py</code></td><td>Task generator, \(f_n\) families, Bayes posterior, positional information, baselines</td></tr>
@@ -498,6 +566,14 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>experiments/*.py</code></td><td><code>compare</code>, <code>length_gen</code>, <code>sweep_K</code>, <code>ablations</code>, <code>diagnose</code></td></tr>
   <tr><td><code>tests/</code></td><td>Closed form vs numerical integration, reconstruction, hard-attention limit</td></tr>
   <tr><td><code>explainer/</code></td><td>This page + <code>make_figures.py</code></td></tr>
+  <tr><td><code>data/seq_tasks.py</code></td><td>Stretch, motif and reverse tasks, renderable at any length</td></tr>
+  <tr><td><code>model/signal_codec.py</code></td><td>Tokens to basis coefficients, and readout at a chosen length</td></tr>
+  <tr><td><code>model/diffusion.py</code></td><td>DDPM on coefficients and the conditional denoiser</td></tr>
+  <tr><td><code>model/baselines.py</code></td><td>Fixed masked canvas, and index-position seq2seq</td></tr>
+  <tr><td><code>model/length_head.py</code></td><td>Predict readout length from the source coefficients</td></tr>
+  <tr><td><code>train_signal.py</code></td><td>Train and evaluate the signal pipeline</td></tr>
+  <tr><td><code>experiments/run_signal_seeds.py</code></td><td>Three seeds, mean and spread</td></tr>
+  <tr><td><code>README.md</code></td><td>How to run the new code, and the measured numbers</td></tr>
 </table>
 <pre><code class="language-bash">cd thesis
 python experiments/compare.py    --config configs/position_only.yaml
@@ -505,7 +581,10 @@ python experiments/length_gen.py --config configs/position_only.yaml
 python experiments/sweep_K.py    --steps 4000
 python experiments/ablations.py  --config configs/position_only.yaml --steps 4000
 python experiments/diagnose.py   runs/compare_position_only/continuous_s0
-python explainer/make_figures.py</code></pre>
+python explainer/make_figures.py
+python experiments/run_signal_seeds.py --seeds 0 1 2 --length
+python experiments/diagnose_index.py
+python experiments/plot_signal.py</code></pre>
 
 <h3>References</h3>
 <ul>
@@ -517,6 +596,13 @@ python explainer/make_figures.py</code></pre>
   <li>Y. Song et al. <i>Score-Based Generative Modeling through Stochastic Differential Equations.</i> ICLR 2021.</li>
   <li>A. Vaswani et al. <i>Attention Is All You Need.</i> NeurIPS 2017.</li>
   <li>A. Karpathy. <i>nanoGPT</i> (blocks).</li>
+  <li>J. Austin, D. Johnson, J. Ho, D. Tarlow, R. van den Berg. <i>Structured Denoising Diffusion Models in Discrete State-Spaces.</i> NeurIPS 2021.</li>
+  <li>X. Li, J. Thickstun, I. Gulrajani, P. Liang, T. Hashimoto. <i>Diffusion-LM Improves Controllable Text Generation.</i> NeurIPS 2022.</li>
+  <li>J. Lovelace, V. Kishore, C. Wan, E. Shekhtman, K. Weinberger. <i>Latent Diffusion for Language Generation.</i> NeurIPS 2023.</li>
+  <li>J. H. Lim et al. <i>Score-Based Diffusion Models in Function Space.</i> JMLR 2025.</li>
+  <li>S. Sahoo et al. <i>Simple and Effective Masked Diffusion Language Models.</i> NeurIPS 2024.</li>
+  <li>M. Arriola et al. <i>Block Diffusion.</i> ICLR 2025.</li>
+  <li>M. Havasi, B. Karrer, I. Gat, R. T. Q. Chen. <i>Edit Flows.</i> NeurIPS 2025.</li>
 </ul>
 </main>
 </body>

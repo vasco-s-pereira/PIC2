@@ -1,0 +1,23 @@
+# Motif, with the first event label selecting the target length.
+task: motif
+vocab_size: 6
+n_events: 3
+lengths: [16, 24, 32]
+eval_lengths: [16, 24, 32, 40]
+length_from_content: true
+n_basis: 16
+n_embd: 64
+n_layer: 2
+n_head: 4
+diffusion_steps: 40
+batch_size: 64
+codec_steps: 600
+diffusion_steps_train: 3000
+baseline_steps: 600
+index_steps: 3000
+boundary_weight: 1.0
+lr: 0.001
+seed: 0
+eval_size: 512
+skip_baselines: true
+out_dir: runs/signal_motif_length

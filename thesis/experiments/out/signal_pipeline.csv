@@ -1,0 +1,13 @@
+task,model,n_seeds,mean_content_acc,mean_token_acc,mean_exact
+reverse,diffusion,3,0.3976,0.8175,0.0869
+reverse,masked_canvas,3,0.9436,0.9644,0.4687
+reverse,index_seq2seq,3,0.366,0.7106,0.1672
+reverse,signal_diffusion_k40,3,0.3797,0.8041,0.0061
+stretch,diffusion,3,0.9591,0.9591,0.4813
+stretch,masked_canvas,3,1.0,1.0,1.0
+stretch,index_seq2seq,3,0.4609,0.4609,0.25
+stretch,signal_diffusion_k40,3,0.9416,0.9416,0.1111
+motif,diffusion,3,0.9027,0.954,0.3539
+motif,masked_canvas,3,0.9399,0.9614,0.4451
+motif,index_seq2seq,3,0.3665,0.707,0.174
+motif,signal_diffusion_k40,3,0.8635,0.9318,0.0278
