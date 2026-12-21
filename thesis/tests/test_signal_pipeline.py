@@ -1,0 +1,68 @@
+import pytest
+import torch
+
+from data.seq_tasks import MotifTask, StretchTask, make_task
+from model.baselines import MaskedCanvas
+from model.diffusion import CoeffDenoiser, GaussianDiffusion
+from model.signal_codec import SignalCodec
+
+
+def test_stretch_token_at_a_fixed_index_changes_with_length():
+    task = StretchTask(vocab_size=8)
+    a = task.sample(1, 16, 16).tgt[0]
+    b = task.sample(1, 32, 32).tgt[0]
+    # Same continuous ramp, different grids: index 8 is not the same token.
+    assert a[8].item() != b[8].item()
+    assert a[0].item() == b[0].item()
+
+
+def test_motif_events_survive_a_length_change():
+    task = MotifTask(vocab_size=6, n_events=3, width=0.06)
+    g = torch.Generator().manual_seed(0)
+    latent = task.sample_latent(4, g)
+    short = task.render_src(latent, 16)
+    long = task.render_src(latent, 48)
+    # Every event label that appears in the long render also appears in the short one,
+    # or the short grid missed a narrow event. With this width and 3 events, short
+    # renders should still contain the labels.
+    for i in range(4):
+        labels = set(latent["labels"][i].tolist())
+        assert labels <= set(long[i].tolist())
+        assert labels & set(short[i].tolist())
+
+
+def test_reverse_is_not_a_copy():
+    task = make_task("reverse", vocab_size=6, n_events=3)
+    g = torch.Generator().manual_seed(1)
+    batch = task.sample(32, 24, 24, g)
+    assert not torch.equal(batch.src, batch.tgt)
+
+
+def test_codec_readout_length_is_chosen_after_encoding():
+    torch.manual_seed(0)
+    model = SignalCodec(vocab_size=6, n_embd=16, n_basis=8, n_layer=1, n_head=2)
+    tokens = torch.randint(0, 6, (3, 20))
+    coef = model.encode(tokens)
+    assert coef.shape == (3, 8, 16)
+    for K in (12, 20, 28):
+        logits = model.decode_logits(coef, K)
+        assert logits.shape == (3, K, 6)
+
+
+def test_diffusion_shapes_and_canvas_refuses_another_length():
+    diff = GaussianDiffusion(steps=5)
+    den = CoeffDenoiser(n_basis=8, n_embd=16, n_layer=1, n_head=2)
+    src = torch.randn(2, 8, 16)
+    t = torch.tensor([0, 4])
+    noise = torch.randn_like(src)
+    xt = diff.q_sample(src, t, noise)
+    eps = den(xt, t, src)
+    assert eps.shape == src.shape
+
+    canvas = MaskedCanvas(vocab_size=6, k_canvas=16, n_embd=16, n_layer=1, n_head=2)
+    src_tok = torch.randint(0, 6, (2, 10))
+    tgt = torch.randint(0, 6, (2, 16))
+    loss = canvas.loss(src_tok, tgt)
+    assert loss.ndim == 0
+    with pytest.raises(ValueError):
+        canvas.logits(src_tok, torch.zeros(2, 12, dtype=torch.long))

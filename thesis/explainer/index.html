@@ -94,8 +94,10 @@
   <a class="sub" href="#r-length">6.3 Length generalisation</a>
   <a class="sub" href="#r-cost">6.4 Cost vs K</a>
   <a class="sub" href="#r-ablations">6.5 Ablations</a>
-  <a href="#next">7. Roadmap & open questions</a>
-  <a href="#codemap">8. Code map</a>
+  <a href="#pipeline">7. Signal pipeline, now implemented</a>
+  <a href="#ideas">8. New ideas</a>
+  <a href="#next">9. Still open</a>
+  <a href="#codemap">10. Code map</a>
 </nav>
 
 <main>
@@ -110,7 +112,8 @@
   <li><b>Thesis goal:</b> build diffusion models for language that do not fix the output length in advance. Discrete language diffusion is limited because every sample lives on a fixed lattice of token slots. The idea is to represent sequences as continuous-time vector signals, diffuse those signals, and then decode a sequence of any length.</li>
   <li><b>Key ingredient:</b> continuous-time attention from the ∞-former. It turns a sequence of \(K\) hidden states into a smooth signal \(\bar X(t)\) on \(t\in[0,1]\), and lets each query read from that signal with a Gaussian density.</li>
   <li><b>Where we are:</b> Phase&nbsp;1 validates that backbone. On a synthetic classifier with a known Bayes-optimal ceiling, continuous attention matches discrete softmax to within about 1 point (0.860 vs 0.864 on the position-only task; ceiling 0.869), and with fixed \(N_b=32\) it is 6× faster at \(K=2048\).</li>
-  <li><b>What is left:</b> Phase&nbsp;2 must make the encode/decode maps between tokens and signals solid (including length-free decoding). Phase&nbsp;3 puts a diffusion process on the signal and validates it on small- to medium-scale seq2seq / language experiments.</li>
+  <li><b>What is built now:</b> a first pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. On three synthetic tasks, mean content accuracy is 0.875 (reverse), 0.977 (stretch) and 0.927 (motif). Length 40 was not seen in training. A masked canvas trained at length 32 cannot emit the other lengths.</li>
+  <li><b>What is left:</b> several seeds, a length predictor where length is identifiable, real text, and the Phase&nbsp;1 checks that were already open. The numbers below are one seed on small models.</li>
 </ul>
 </div>
 </section>
@@ -124,7 +127,7 @@ This thesis will develop diffusion models for language by leveraging continuous-
 
 <figure>
   <img src="img/roadmap.png" alt="thesis roadmap">
-  <figcaption><b>Figure 1.</b> How the work is organised. Everything implemented and measured so far belongs to Phase&nbsp;1: making continuous-time attention a trustworthy backbone for later diffusion.</figcaption>
+  <figcaption><b>Figure 1.</b> How the work is organised. Phase&nbsp;1 is the classifier study. A first Phase&nbsp;2/3 pipeline is now in the repository and measured in §7. The figure itself still shows the original plan; the text below is the current status.</figcaption>
 </figure>
 
 <div class="grid3">
@@ -133,12 +136,12 @@ This thesis will develop diffusion models for language by leveraging continuous-
     <p>Implement ∞-former-style continuous attention, compare it to discrete softmax on a synthetic task with a known Bayes ceiling, and measure accuracy, length generalisation, and cost.</p>
   </div>
   <div class="card">
-    <h4><span class="badge next">Phase 2</span> Sequences ↔ signals</h4>
-    <p>Turn a token sequence into a continuous signal and decode it back at any length \(K'\). Measure reconstruction quality and length-free sampling before any diffusion is added.</p>
+    <h4><span class="badge done">Phase 2, first version</span> Sequences ↔ signals</h4>
+    <p>The codec in <code>model/signal_codec.py</code> turns tokens into basis coefficients and reads them back at a length chosen by the caller. On stretch and motif, reading the source signal out at its own length is essentially exact.</p>
   </div>
   <div class="card">
-    <h4><span class="badge goal">Phase 3</span> Signal diffusion</h4>
-    <p>Run a continuous diffusion process on the signal (or on its basis coefficients), condition on an input signal for seq2seq, and decode an output of arbitrary length.</p>
+    <h4><span class="badge done">Phase 3, first version</span> Signal diffusion</h4>
+    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. This is synthetic seq2seq, not language modelling.</p>
   </div>
 </div>
 
@@ -443,7 +446,52 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="next">7. Roadmap & open questions</h2>
+<h2 id="pipeline">7. Signal pipeline, now implemented</h2>
+<p>The readout exists because the output we need is still a token sequence. Diffusion runs on the signal so the latent is not a row of \(K\) slots. Decoding is how that latent becomes tokens. Choosing \(K'\) after denoising is how the length stays free.</p>
+<p>Three synthetic tasks define content as a function of \(t\in[0,1]\). <b>Stretch</b> is a ramp of token ids. <b>Motif</b> paints a few labelled events onto the grid. <b>Reverse</b> mirrors those event times, so copying the source in time order fails. Training lengths are 16, 24 and 32. Evaluation denoises once and reads the same signal at 16, 24, 32 and 40.</p>
+<figure>
+  <img src="img/signal_pipeline.png" alt="signal pipeline results">
+  <figcaption><b>Figure 16.</b> Content accuracy against target length, one seed. The masked canvas (squares) is only defined at length 32. The signal model is read out at every length, including unseen length 40. The index model was trained briefly and is not a tuned baseline.</figcaption>
+</figure>
+<table>
+  <tr><th>Task</th><th>Signal diffusion</th><th>Unseen length 40</th><th>Masked canvas, length 32</th><th>Index seq2seq</th></tr>
+  <tr><td>reverse</td><td class="num">0.875</td><td class="num">0.840</td><td class="num">0.950</td><td class="num">0.326</td></tr>
+  <tr><td>stretch</td><td class="num">0.977</td><td class="num">0.957</td><td class="num">1.000</td><td class="num">0.455</td></tr>
+  <tr><td>motif</td><td class="num">0.927</td><td class="num">0.888</td><td class="num">0.949</td><td class="num">0.333</td></tr>
+</table>
+<p>Numbers are mean content accuracy from <code>experiments/out/signal_pipeline.csv</code>. On its own canvas the masked model is slightly more accurate. It cannot be asked for length 16, 24 or 40. Exact match is much lower than content accuracy, especially at length 40 (about 0.02 on reverse and motif), because a one-token shift of an event breaks an exact match.</p>
+<div class="callout warn">
+<b>What failed before these numbers.</b> Predicting noise and dividing by \(\sqrt{\bar\alpha_t}\) made the sampled coefficients explode, and reverse content accuracy fell to about 0.16. Predicting clean coefficients without a token loss then predicted mostly background: token accuracy about 0.69, content accuracy about 0.05. The reported run predicts clean coefficients and adds a readout cross-entropy.
+</div>
+<p>Run it with <code>python train_signal.py --config configs/signal_small.yaml</code>, then the stretch and motif configs, then <code>python experiments/plot_signal.py</code>. The reverse run took about 113 seconds on the laptop GPU used here.</p>
+
+<!-- ======================================================================= -->
+<h2 id="ideas">8. New ideas</h2>
+<div class="grid2">
+<div class="card">
+<h4>Implemented</h4>
+<ul>
+  <li>Tasks whose content is a function of time, rendered at a length chosen later.</li>
+  <li>Diffusion on basis coefficients \(B\), whose size does not depend on sequence length.</li>
+  <li>One denoised signal, several readout lengths.</li>
+  <li>Clean-coefficient prediction, after noise prediction diverged.</li>
+  <li>A token loss on the denoised signal, after coefficient error alone ignored the events.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Proposed, not implemented</h4>
+<ul>
+  <li>A length head, for tasks where the content determines the output length.</li>
+  <li>Mixture or truncated-parabola attention, so one head can mark several events.</li>
+  <li>The same readout on real subword sequences.</li>
+  <li>A block-diffusion baseline that grows length by appending a fixed canvas.</li>
+  <li>Event-time error, so a correctly recovered event is not judged only by token index.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="next">9. Still open</h2>
 <figure>
   <img src="img/roadmap.png" alt="roadmap again" style="max-width:900px">
 </figure>
@@ -486,7 +534,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="codemap">8. Code map & how to reproduce</h2>
+<h2 id="codemap">10. Code map & how to reproduce</h2>
 <table>
   <tr><th>File</th><th>Role</th></tr>
   <tr><td><code>data/synthetic.py</code></td><td>Task generator, \(f_n\) families, Bayes posterior, positional information, baselines</td></tr>
@@ -498,6 +546,12 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>experiments/*.py</code></td><td><code>compare</code>, <code>length_gen</code>, <code>sweep_K</code>, <code>ablations</code>, <code>diagnose</code></td></tr>
   <tr><td><code>tests/</code></td><td>Closed form vs numerical integration, reconstruction, hard-attention limit</td></tr>
   <tr><td><code>explainer/</code></td><td>This page + <code>make_figures.py</code></td></tr>
+  <tr><td><code>data/seq_tasks.py</code></td><td>Stretch, motif and reverse tasks, renderable at any length</td></tr>
+  <tr><td><code>model/signal_codec.py</code></td><td>Tokens to basis coefficients, and readout at a chosen length</td></tr>
+  <tr><td><code>model/diffusion.py</code></td><td>DDPM on coefficients and the conditional denoiser</td></tr>
+  <tr><td><code>model/baselines.py</code></td><td>Fixed masked canvas, and index-position seq2seq</td></tr>
+  <tr><td><code>train_signal.py</code></td><td>Train and evaluate the signal pipeline</td></tr>
+  <tr><td><code>README.md</code></td><td>How to run the new code, and the measured numbers</td></tr>
 </table>
 <pre><code class="language-bash">cd thesis
 python experiments/compare.py    --config configs/position_only.yaml
@@ -505,7 +559,11 @@ python experiments/length_gen.py --config configs/position_only.yaml
 python experiments/sweep_K.py    --steps 4000
 python experiments/ablations.py  --config configs/position_only.yaml --steps 4000
 python experiments/diagnose.py   runs/compare_position_only/continuous_s0
-python explainer/make_figures.py</code></pre>
+python explainer/make_figures.py
+python train_signal.py --config configs/signal_small.yaml
+python train_signal.py --config configs/signal_stretch.yaml
+python train_signal.py --config configs/signal_motif.yaml
+python experiments/plot_signal.py</code></pre>
 
 <h3>References</h3>
 <ul>
@@ -517,6 +575,13 @@ python explainer/make_figures.py</code></pre>
   <li>Y. Song et al. <i>Score-Based Generative Modeling through Stochastic Differential Equations.</i> ICLR 2021.</li>
   <li>A. Vaswani et al. <i>Attention Is All You Need.</i> NeurIPS 2017.</li>
   <li>A. Karpathy. <i>nanoGPT</i> (blocks).</li>
+  <li>J. Austin, D. Johnson, J. Ho, D. Tarlow, R. van den Berg. <i>Structured Denoising Diffusion Models in Discrete State-Spaces.</i> NeurIPS 2021.</li>
+  <li>X. Li, J. Thickstun, I. Gulrajani, P. Liang, T. Hashimoto. <i>Diffusion-LM Improves Controllable Text Generation.</i> NeurIPS 2022.</li>
+  <li>J. Lovelace, V. Kishore, C. Wan, E. Shekhtman, K. Weinberger. <i>Latent Diffusion for Language Generation.</i> NeurIPS 2023.</li>
+  <li>J. H. Lim et al. <i>Score-Based Diffusion Models in Function Space.</i> JMLR 2025.</li>
+  <li>S. Sahoo et al. <i>Simple and Effective Masked Diffusion Language Models.</i> NeurIPS 2024.</li>
+  <li>M. Arriola et al. <i>Block Diffusion.</i> ICLR 2025.</li>
+  <li>M. Havasi, B. Karrer, I. Gat, R. T. Q. Chen. <i>Edit Flows.</i> NeurIPS 2025.</li>
 </ul>
 </main>
 </body>

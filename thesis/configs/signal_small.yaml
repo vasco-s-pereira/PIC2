@@ -1,0 +1,19 @@
+# Small end-to-end run for the signal pipeline. Fits on a laptop GPU or CPU.
+task: reverse
+vocab_size: 6
+n_events: 3
+lengths: [16, 24, 32]
+eval_lengths: [16, 24, 32, 40]
+n_basis: 16
+n_embd: 64
+n_layer: 2
+n_head: 4
+diffusion_steps: 40
+batch_size: 64
+codec_steps: 800
+diffusion_steps_train: 4000
+baseline_steps: 800
+lr: 0.001
+seed: 0
+eval_size: 512
+out_dir: runs/signal_reverse
