@@ -24,6 +24,7 @@ The illustrated write-up is [`explainer/index.html`](explainer/index.html).
 | `model/length_head.py` | Predicts the readout length from the source coefficients, on the length-cued tasks. |
 | `experiments/run_signal_seeds.py` | Trains seeds 0, 1, and 2 and writes mean and spread. |
 | `experiments/diagnose_index.py` | Compares index teacher forcing with free generation. |
+| `experiments/diagnose_sampling.py` | Locates where length-40 sampling loses event alignment. |
 | `experiments/plot_signal.py` | Writes `experiments/out/signal_pipeline.png` and `signal_pipeline.csv`. |
 | `tests/test_signal_pipeline.py` | Length change, readout shape, diffusion shapes, and the fixed canvas. |
 
@@ -120,6 +121,53 @@ Other attempts, motif seed 0 unless noted:
 
 The 32-basis model reconstructed its own targets at oracle exact match 0.996 at length 40, and its samples were worse. A sharper readout turned the remaining denoising error into more token errors. Reverse seed 0, with the reconstruction loss and length 40 in training, reached length 40 exact match 0.070, against 0.029 with the reconstruction loss alone. That reverse check is one seed.
 
+### Where length-40 sampling loses alignment
+
+The earlier full evaluation of the reconstruction checkpoint, motif seed 0, measured oracle exact match 0.830 and sample exact match 0.024 at length 40. The diagnostic below uses 256 examples, generator seed 11, and source length 32, so its absolute scores differ from that full evaluation. The same checkpoint is the one whose readout of the true signal was already repaired.
+
+On that diagnostic, decoding the true length-40 coefficients gave exact match 0.812 and mean event-center error 0.0004. The length-40 grid step is 0.025. One denoiser pass on lightly noised true coefficients, at diffusion step 0, already dropped exact match to 0.129 and raised the center error to 0.0114. The same pass at length 16 stayed at exact match 0.996. At lengths 24 and 32, step-0 exact match was 0.629 and 0.555. The first ancestral sampling step, from noise, had length-40 exact match 0.031 and center error 0.0122. The final sample had exact match 0.016 and center error 0.0159, with no labelled event missing. Accumulation over the chain made the center error a little worse. It did not create the shift. A second pass at step 0 dropped exact match from 0.132 to 0.059, so the denoiser does not leave a clean length-40 code unchanged.
+
+The coefficient code depends on the length used to render the sequence. Encoding the true target at length 32 and decoding that code at length 40 gave exact match 0.105. Encoding at length 40 and decoding at length 40 gave 0.812. The sampled coefficients were closer to the length-16 code, mean squared error 0.316, than to the length-40 code, mean squared error 0.831. Of the 40 length-40 readout times, 8 lie on a training grid from lengths 16, 24, and 32. Later basis coefficients carried the largest coefficient error: on the final sample, mean squared error rose from 0.030 on the first basis to 4.000 on the last. Replacing one sampled basis with the true length-40 basis did not reduce the center error.
+
+Length-40 sample exact match stayed low for every source length on that diagnostic: 0.016, 0.027, and 0.016 from source lengths 16, 24, and 32. The loss follows the readout length. The original motif seed 0 checkpoint, without the reconstruction loss, showed the same one-step pattern: oracle exact match at length 40 was 0.004, and the step-0 prediction had exact match 0.070 and center error 0.0084.
+
+The alignment is lost in the denoiser's clean-coefficient prediction, including from lightly noised true coefficients. The final readout of the true length-40 signal is not the main loss, and the sampling chain does not create the shift.
+
+### Sampling-gap checks, length 40 unseen
+
+Training lengths stayed 16, 24, and 32. Auxiliary readout lengths 48 and 64 were added only as extra token losses on the denoised signal. Means are over seeds 0, 1, and 2, with the sample standard deviation.
+
+Motif, before and after reconstruction loss plus auxiliary readout:
+
+| Length | Content before | Exact before | Content after | Exact after |
+| --- | ---: | ---: | ---: | ---: |
+| 16 | 0.943 ± 0.038 | 0.737 ± 0.051 | 0.975 ± 0.004 | 0.780 ± 0.033 |
+| 24 | 0.899 ± 0.040 | 0.408 ± 0.055 | 0.942 ± 0.012 | 0.472 ± 0.048 |
+| 32 | 0.905 ± 0.041 | 0.242 ± 0.015 | 0.962 ± 0.002 | 0.494 ± 0.080 |
+| 40 | 0.864 ± 0.047 | 0.028 ± 0.007 | 0.920 ± 0.008 | 0.073 ± 0.017 |
+
+Length-40 exact match after this recipe was 0.092, 0.064, and 0.063. On the same diagnostic as above, seed 0 oracle exact match at length 40 was 0.805, and the step-0 prediction had exact match 0.234 and center error 0.0064. The sample gap is smaller than 0.024 against 0.830, and it is still large.
+
+Reverse already used the reconstruction loss. Adding the same auxiliary readout, seeds 0, 1, and 2, changed content accuracy from 0.916 ± 0.014 to 0.940 ± 0.010 and exact match from 0.293 ± 0.014 to 0.451 ± 0.027. Length-40 exact match changed from 0.026 ± 0.003 to 0.080 ± 0.021.
+
+Stretch with auxiliary readout, and without the reconstruction loss, reached content accuracy 1.000 ± 0.000 and exact match 1.000 ± 0.000, against 0.959 ± 0.027 and 0.481 ± 0.177 before. Stretch with both the reconstruction loss and auxiliary readout reached content accuracy 1.000 ± 0.000 and exact match 1.000 ± 0.000. Length-40 exact match on that second stretch recipe was 1.000, 1.000, and 0.998.
+
+Seed-0 motif checks that did not beat reconstruction plus auxiliary readout at length 40:
+
+| Attempt | Content | Exact | Length 40 exact |
+| --- | ---: | ---: | ---: |
+| Auxiliary readout alone | 0.954 | 0.456 | 0.072 |
+| Fixed fit grid of 64 | 0.889 | 0.333 | 0.031 |
+| Identity loss at diffusion step 0 | 0.882 | 0.154 | 0.012 |
+| Frozen codec, auxiliary readout | 0.876 | 0.352 | 0.042 |
+| Length-64 coefficient target, reconstruction, auxiliary readout | 0.938 | 0.493 | 0.072 |
+| Auxiliary readout at 44, 48, 52, 56, 60, and 64, with reconstruction | 0.936 | 0.471 | 0.072 |
+| Fixed fit grid of 64, reconstruction, auxiliary readout | 0.921 | 0.471 | 0.079 |
+| Coefficient MSE weight 0.25, reconstruction, auxiliary readout | 0.922 | 0.445 | 0.067 |
+| Reconstruction and auxiliary readout | 0.944 | 0.491 | 0.092 |
+
+Auxiliary readout alone raised seed-0 length-40 exact match from 0.027 to 0.072, and the same diagnostic then measured oracle exact match 0.000 at length 40. The reconstruction loss kept that oracle readout in place.
+
 The masked canvas cannot emit a length other than the canvas it was built with. The comparison trains one masked model per evaluated length, including 16, 24, and 40, each for the same number of steps. Padding a short target onto a longer canvas would score the padding, and cutting a length-32 canvas would misplace tokens whose index depends on length. Each masked model is trained at the length it is scored on, including length 40. The signal model is not trained at length 40. On that protocol the masked models are more accurate than the signal model at every length measured here. Masked content accuracy at lengths 16, 24, 32, and 40 was 0.966, 0.934, 0.960, and 0.914 on reverse; 1.000 at every length on stretch; and 0.967, 0.931, 0.947, and 0.915 on motif.
 
 ### Length from the model
@@ -161,7 +209,7 @@ A later check froze the codec during reverse training on seed 1. Content accurac
 
 ## What is still open
 
-- Exact match at length 40. Training at length 40 raised motif exact match from 0.028 ± 0.007 to 0.102 ± 0.023, and length 40 was then a training length. Content accuracy stayed much higher than exact match.
+- Exact match at length 40. With length 40 unseen, reconstruction loss plus auxiliary readout raised motif length-40 exact match from 0.028 ± 0.007 to 0.073 ± 0.017. The diagnostic still finds the shift in the denoiser's one-step prediction. Training at length 40 had raised that exact match to 0.102 ± 0.023, and length 40 was then a training length.
 - The reconstruction loss is the reverse recipe. On stretch it lowered exact match. It is not the stretch or motif default.
 - The length-head numbers above are from the run before the reverse fix. They were not rerun.
 - Index free generation. Teacher forcing is higher than the free-running score under the matched step budget.
@@ -202,3 +250,15 @@ Tried after the boundary diagnosis, and not adopted as the default:
 - Twice as many diffusion steps. Length 40 exact match was 0.022.
 - An event-center loss. Length 40 exact match was 0.031, and the mean event-time error was 0.0182.
 - Training at length 40. Length 40 exact match rose to 0.102 ± 0.023 over three seeds, and length 16 exact match fell to 0.650 ± 0.031.
+
+Tried after the sampling diagnosis, with length 40 still unseen:
+
+- Auxiliary readout at lengths 48 and 64, alone. Motif seed 0 length-40 exact match was 0.072, and oracle exact match on the diagnostic fell to 0.000.
+- A fixed fit grid of 64. Length-40 exact match was 0.031.
+- An identity loss that asks the denoiser to leave a clean code unchanged. Length-40 exact match was 0.012, and length-16 exact match fell to 0.402.
+- Freezing the codec while using auxiliary readout. Length-40 exact match was 0.042.
+- A length-64 coefficient target, with reconstruction and auxiliary readout. Length-40 exact match was 0.072.
+- Auxiliary readout on six lengths from 44 to 64, with reconstruction. Length-40 exact match was 0.072.
+- A fixed fit grid together with reconstruction and auxiliary readout. Length-40 exact match was 0.079.
+- Coefficient MSE weight 0.25, with reconstruction and auxiliary readout. Length-40 exact match was 0.067.
+- Reconstruction loss plus auxiliary readout at lengths 48 and 64. Over three seeds, motif length-40 exact match was 0.073 ± 0.017. Reverse and stretch were not hurt on the checks above. This is the measured recipe for that comparison. It is not written into the default motif config, and length-40 exact match remains well below content accuracy.

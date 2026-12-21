@@ -112,7 +112,7 @@
   <li><b>Thesis goal:</b> build diffusion models for language that do not fix the output length in advance. Discrete language diffusion is limited because every sample lives on a fixed lattice of token slots. The idea is to represent sequences as continuous-time vector signals, diffuse those signals, and then decode a sequence of any length.</li>
   <li><b>Key ingredient:</b> continuous-time attention from the ∞-former. It turns a sequence of \(K\) hidden states into a smooth signal \(\bar X(t)\) on \(t\in[0,1]\), and lets each query read from that signal with a Gaussian density.</li>
   <li><b>Where we are:</b> Phase&nbsp;1 validates that backbone. On a synthetic classifier with a known Bayes-optimal ceiling, continuous attention matches discrete softmax to within about 1 point (0.860 vs 0.864 on the position-only task; ceiling 0.869), and with fixed \(N_b=32\) it is 6× faster at \(K=2048\).</li>
-  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. Before the reverse fix, three-seed content accuracy was 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. After a reconstruction loss, reverse content accuracy on seeds 0 through 4 was 0.917 ± 0.010. Training motif at length 40 raised length-40 exact match from 0.028 ± 0.007 to 0.102 ± 0.023.</li>
+  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. Before the reverse fix, three-seed content accuracy was 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. After a reconstruction loss, reverse content accuracy on seeds 0 through 4 was 0.917 ± 0.010. With length 40 unseen, reconstruction loss plus auxiliary readout raised motif length-40 exact match from 0.028 ± 0.007 to 0.073 ± 0.017.</li>
   <li><b>What is left:</b> exact match at length 40, index free generation, real text, and the Phase&nbsp;1 checks that were already open.</li>
 </ul>
 </div>
@@ -462,6 +462,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <p>Numbers are mean content accuracy, plus or minus the sample standard deviation across three seeds. Reverse content accuracy was 0.875, 0.169 and 0.149. The masked baseline is one model per length, because a canvas cannot emit another length and padding would score the pad. Those canvases were trained at the scored length, including 40. The signal model was not trained at length 40.</p>
 <p>The reverse failure was not the codec pretraining. Seeds 0, 1 and 2 all reconstructed the target at content accuracy about 1.000 before diffusion. After diffusion, that reconstruction content fell to 0.126, 0.023 and 0.002, and the coefficient standard deviation rose from about 0.53 to 0.661, 0.884 and 0.875. Seed 0 still followed a swapped source, content 0.896. Seeds 1 and 2 still changed with the source, but content stayed near 0.16. A reconstruction loss during diffusion then gave reverse content accuracy 0.912, 0.931, 0.904, 0.924 and 0.915 on seeds 0 through 4, mean 0.917 ± 0.010. The same loss left stretch content at 0.952 ± 0.014 and motif content at 0.900 ± 0.017. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</p>
 <p>On the original motif seed 0 model, the codec could recover event content and still failed exact reconstruction: oracle exact match at length 40 was 0.002. A reconstruction-only codec with the same 16 bases reached 0.885. After the reconstruction loss, oracle exact match was 0.830 and sample exact match was 0.024. Event centers at length 40 were off by 0.0116 on average, against a grid step of 0.025, with no labelled event missing. Training motif at length 40, seeds 0, 1 and 2, changed exact match from 0.737, 0.408, 0.242 and 0.028 to 0.650 ± 0.031, 0.385 ± 0.040, 0.307 ± 0.051 and 0.102 ± 0.023 at lengths 16, 24, 32 and 40. Length 40 was then a training length.</p>
+<p>A later diagnostic, 256 examples and generator seed 11, located the remaining sampling gap on that reconstruction checkpoint. Decoding the true length-40 signal gave exact match 0.812 and event-center error 0.0004. One denoiser pass from lightly noised true coefficients already gave exact match 0.129 and center error 0.0114. The first sampling step was already at exact match 0.031, and the final sample was at 0.016 with center error 0.0159. The same pass at length 16 stayed at exact match 0.996. Encoding the target at length 32 and decoding it at length 40 gave exact match 0.105. Eight of the 40 length-40 times lie on a training grid. The shift is already in the denoiser's clean-coefficient prediction.</p>
+<p>With length 40 still unseen, reconstruction loss plus auxiliary readout at lengths 48 and 64 changed motif exact match from 0.737 ± 0.051, 0.408 ± 0.055, 0.242 ± 0.015 and 0.028 ± 0.007 to 0.780 ± 0.033, 0.472 ± 0.048, 0.494 ± 0.080 and 0.073 ± 0.017 at lengths 16, 24, 32 and 40. Content accuracy at those lengths was 0.975 ± 0.004, 0.942 ± 0.012, 0.962 ± 0.002 and 0.920 ± 0.008. Reverse content accuracy moved from 0.916 ± 0.014 to 0.940 ± 0.010, and reverse exact match from 0.293 ± 0.014 to 0.451 ± 0.027. Stretch with auxiliary readout reached exact match 1.000 ± 0.000.</p>
 <p>When the first event label names the length, a length head predicted it with accuracy 0.998 ± 0.002 on reverse and 0.988 ± 0.011 on motif. Motif content accuracy was 0.913 ± 0.014 with the given length and 0.902 ± 0.016 with the predicted length. Reverse content accuracy with the given length was 0.734 ± 0.137, because that task still varied across seeds.</p>
 <p>Exact match is much lower than content accuracy. On motif, mean errors per sequence rose from 0.383 ± 0.104 at length 16 to 2.726 ± 0.132 at length 40, and 0.965 ± 0.017 of the length-40 errors sat on an event boundary. Exact match at length 40 was 0.028 ± 0.007. Weighting boundary tokens in the loss, on motif seed 0, lowered content accuracy from 0.927 to 0.891 and exact match from 0.360 to 0.337.</p>
 <p>The index model received the same number of updates as the diffusion model. On seed 0, teacher-forced content accuracy was 0.777 on reverse, 0.908 on stretch and 0.753 on motif, while free generation was 0.364, 0.461 and 0.345. The reported index score is free generation.</p>
@@ -484,6 +486,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>A length head, on tasks where the first event label names the output length. Length accuracy was about 0.99.</li>
   <li>One masked canvas per evaluated length, including 16, 24 and 40.</li>
   <li>A reconstruction loss during reverse diffusion. Five seeds reached content accuracy 0.917 ± 0.010.</li>
+  <li>Auxiliary readout at lengths 48 and 64, together with the reconstruction loss. Length 40 stayed unseen. Motif length-40 exact match was 0.073 ± 0.017.</li>
 </ul>
 </div>
 <div class="card">
@@ -496,6 +499,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>32 basis functions on motif seed 0. Length-40 oracle exact match was 0.996, and sample exact match was 0.012.</li>
   <li>6000 diffusion steps, and an event-center loss. Length-40 exact match was 0.022 and 0.031.</li>
   <li>Training motif at length 40. Length-40 exact match rose to 0.102 ± 0.023, and length-16 exact match fell to 0.650 ± 0.031.</li>
+  <li>Auxiliary readout alone, on motif seed 0. Length-40 exact match was 0.072, and oracle exact match on the diagnostic fell to 0.000.</li>
+  <li>A fixed fit grid, an identity loss, a frozen codec, a length-64 coefficient target, denser auxiliary lengths, and a smaller coefficient-MSE weight. None of those seed-0 checks beat length-40 exact match 0.092 from reconstruction plus auxiliary readout.</li>
 </ul>
 </div>
 <div class="card">
@@ -530,7 +535,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h4><span class="badge next">Phase 2</span> Encode / decode</h4>
 <ul>
   <li>Sequence → \(B\) / \(\bar X(t)\) → sequence reconstruction loss.</li>
-  <li>Decode at \(K'\neq K\). Synthetic exact match is measured; it stays low at length 40.</li>
+  <li>Decode at \(K'\neq K\). Synthetic exact match is measured. Motif length-40 exact match is 0.073 ± 0.017 with length 40 unseen.</li>
   <li>Decide the token head: local softmax, CTC-style, or iterative decode.</li>
 </ul>
 </div>
