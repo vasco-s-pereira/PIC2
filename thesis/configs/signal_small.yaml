@@ -13,6 +13,8 @@ batch_size: 64
 codec_steps: 800
 diffusion_steps_train: 4000
 baseline_steps: 800
+index_steps: 4000
+boundary_weight: 1.0
 lr: 0.001
 seed: 0
 eval_size: 512

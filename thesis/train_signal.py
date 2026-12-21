@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import time
 from pathlib import Path
 
@@ -17,6 +16,7 @@ import yaml
 from data.seq_tasks import content_accuracy, exact_match, make_task, token_accuracy
 from model.baselines import IndexSeq2Seq, MaskedCanvas
 from model.diffusion import CoeffDenoiser, GaussianDiffusion, sample_coefficients
+from model.length_head import LengthHead
 from model.signal_codec import SignalCodec
 
 
@@ -33,6 +33,58 @@ def cycle_lengths(lengths, step):
     return lengths[step % len(lengths)]
 
 
+def length_choices(cfg) -> list[int] | None:
+    if cfg.get("length_from_content"):
+        return list(cfg["eval_lengths"])
+    return None
+
+
+def make_cfg_task(cfg):
+    return make_task(cfg["task"], cfg["vocab_size"], cfg["n_events"], length_choices(cfg))
+
+
+def draw_pair(task, batch, k_src, k_tgt, generator):
+    """Source and target tokens. Length-cued tasks force the latent to encode k_tgt."""
+    if getattr(task, "length_choices", None):
+        latent = task.sample_latent_for_length(batch, k_tgt, generator)
+    else:
+        latent = task.sample_latent(batch, generator)
+    return task.render_src(latent, k_src), task.render_tgt(latent, k_tgt), latent
+
+
+def token_loss(logits, tgt, boundary_weight: float):
+    """Cross-entropy, optionally upweighting positions where the target token changes."""
+    per = F.cross_entropy(
+        logits.reshape(-1, logits.shape[-1]), tgt.reshape(-1), reduction="none"
+    ).view_as(tgt)
+    if boundary_weight == 1.0:
+        return per.mean()
+    edge = torch.zeros_like(tgt, dtype=torch.bool)
+    edge[:, 1:] |= tgt[:, 1:] != tgt[:, :-1]
+    edge[:, :-1] |= tgt[:, :-1] != tgt[:, 1:]
+    weight = torch.where(edge, torch.full_like(per, boundary_weight), torch.ones_like(per))
+    return (per * weight).sum() / weight.sum()
+
+
+def error_breakdown(pred: torch.Tensor, tgt: torch.Tensor) -> dict:
+    """Why a sequence misses an exact match: how many tokens, and whether they sit on a boundary."""
+    err = pred != tgt
+    edge = torch.zeros_like(tgt, dtype=torch.bool)
+    if tgt.shape[1] > 1:
+        edge[:, 1:] |= tgt[:, 1:] != tgt[:, :-1]
+        edge[:, :-1] |= tgt[:, :-1] != tgt[:, 1:]
+    n_err = int(err.sum().item())
+    boundary_err = int((err & edge).sum().item())
+    hamming = err.float().sum(dim=-1)
+    missed = hamming > 0
+    return {
+        "mean_errors": hamming.mean().item(),
+        "mean_hamming_if_wrong": hamming[missed].mean().item() if missed.any() else 0.0,
+        "boundary_error_frac": (boundary_err / n_err) if n_err else 0.0,
+        "frac_exact": (~missed).float().mean().item(),
+    }
+
+
 @torch.no_grad()
 def eval_codec(codec, task, lengths, n, seed, device):
     codec.eval()
@@ -40,9 +92,8 @@ def eval_codec(codec, task, lengths, n, seed, device):
     g = torch.Generator().manual_seed(seed)
     for k_src in lengths:
         for k_tgt in lengths:
-            batch = task.sample(n, k_src, k_tgt, generator=g)
-            src = batch.src.to(device)
-            tgt = batch.tgt.to(device)
+            src, tgt, _ = draw_pair(task, n, k_src, k_tgt, g)
+            src, tgt = src.to(device), tgt.to(device)
             # Read the source signal out at the target length. No target tokens are given.
             pred = codec.decode(codec.encode(src), k_tgt)
             # For stretch and motif the target is aligned with the source in time, so this
@@ -66,8 +117,8 @@ def train_codec(codec, task, cfg, device):
     for step in range(cfg["codec_steps"]):
         k_src = cycle_lengths(lengths, step)
         k_tgt = cycle_lengths(lengths, step // len(lengths))
-        batch = task.sample(cfg["batch_size"], k_src, k_tgt, generator=g)
-        src, tgt = batch.src.to(device), batch.tgt.to(device)
+        src, tgt, _ = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
+        src, tgt = src.to(device), tgt.to(device)
         # Codec learns to represent a token sequence as a signal and to read that same
         # sequence back at its own length, and at another training length when the task
         # is time-aligned (stretch, motif). Reverse is not trained as a copy.
@@ -93,19 +144,24 @@ def train_codec(codec, task, cfg, device):
     return {"codec_loss": last, "codec_seconds": time.perf_counter() - t0}
 
 
-def train_diffusion(codec, denoiser, diffusion, task, cfg, device):
+def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=None):
     # Codec stays trainable so the readout can adapt, but the encoder of the source is shared.
     params = list(denoiser.parameters()) + list(codec.parameters())
+    if length_head is not None:
+        params += list(length_head.parameters())
     opt = torch.optim.AdamW(params, lr=cfg["lr"])
     g = torch.Generator().manual_seed(cfg["seed"] + 1)
     lengths = list(cfg["lengths"])
+    # Length-cued runs must also see the lengths the head is asked to predict.
+    tgt_lengths = list(cfg["eval_lengths"]) if length_head is not None else lengths
+    boundary_weight = float(cfg.get("boundary_weight", 1.0))
     t0 = time.perf_counter()
     last = 0.0
     for step in range(cfg["diffusion_steps_train"]):
         k_src = cycle_lengths(lengths, step)
-        k_tgt = cycle_lengths(lengths, step + 1)
-        batch = task.sample(cfg["batch_size"], k_src, k_tgt, generator=g)
-        src, tgt = batch.src.to(device), batch.tgt.to(device)
+        k_tgt = cycle_lengths(tgt_lengths, step + 1)
+        src, tgt, latent = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
+        src, tgt = src.to(device), tgt.to(device)
         src_coef = codec.encode(src)
         with torch.no_grad():
             tgt_coef = codec.encode(tgt)
@@ -116,10 +172,12 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device):
         loss_diff = F.mse_loss(x0_hat, tgt_coef)
         # Token loss on the denoised signal. Coefficient MSE alone left the events
         # blurred into the background, because most positions are background.
-        loss_tok = F.cross_entropy(
-            codec.decode_logits(x0_hat, k_tgt).reshape(-1, task.vocab_size), tgt.reshape(-1)
-        )
+        loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
         loss = loss_diff + loss_tok
+        if length_head is not None:
+            choice = task.length_choices.index(k_tgt)
+            target = torch.full((src.shape[0],), choice, device=device, dtype=torch.long)
+            loss = loss + F.cross_entropy(length_head(src_coef), target)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -138,13 +196,34 @@ def eval_diffusion(codec, denoiser, diffusion, task, cfg, device):
     train_lengths = set(cfg["lengths"])
     for k_src in cfg["lengths"]:
         # One latent, one source rendering, one denoised signal. Length is chosen afterwards.
+        # On a length-cued task the latent already names one target length, so that
+        # source is only scored at the length the content asks for.
+        if getattr(task, "length_choices", None):
+            for k_tgt in cfg["eval_lengths"]:
+                latent = task.sample_latent_for_length(n, k_tgt, g)
+                src = task.render_src(latent, k_src).to(device)
+                coef = sample_coefficients(diffusion, denoiser, codec.encode(src))
+                tgt = task.render_tgt(latent, k_tgt).to(device)
+                pred = codec.decode(coef, k_tgt)
+                row = {
+                    "model": "signal_diffusion",
+                    "k_src": k_src, "k_tgt": k_tgt,
+                    "seen_length": k_tgt in train_lengths,
+                    "same_signal": False,
+                    "token_acc": token_accuracy(pred, tgt),
+                    "content_acc": content_accuracy(pred, tgt),
+                    "exact": exact_match(pred, tgt),
+                }
+                row.update(error_breakdown(pred, tgt))
+                rows.append(row)
+            continue
         latent = task.sample_latent(n, generator=g)
         src = task.render_src(latent, k_src).to(device)
         coef = sample_coefficients(diffusion, denoiser, codec.encode(src))
         for k_tgt in cfg["eval_lengths"]:
             tgt = task.render_tgt(latent, k_tgt).to(device)
             pred = codec.decode(coef, k_tgt)
-            rows.append({
+            row = {
                 "model": "signal_diffusion",
                 "k_src": k_src, "k_tgt": k_tgt,
                 "seen_length": k_tgt in train_lengths,
@@ -152,57 +231,99 @@ def eval_diffusion(codec, denoiser, diffusion, task, cfg, device):
                 "token_acc": token_accuracy(pred, tgt),
                 "content_acc": content_accuracy(pred, tgt),
                 "exact": exact_match(pred, tgt),
-            })
+            }
+            row.update(error_breakdown(pred, tgt))
+            rows.append(row)
     codec.train(); denoiser.train()
+    return rows
+
+
+@torch.no_grad()
+def eval_length(codec, denoiser, diffusion, length_head, task, cfg, device):
+    """Given length versus length predicted from the source signal."""
+    codec.eval(); denoiser.eval(); length_head.eval()
+    rows = []
+    g = torch.Generator().manual_seed(cfg["seed"] + 123)
+    n = cfg["eval_size"]
+    choices = list(task.length_choices)
+    for k_src in cfg["lengths"]:
+        for k_true in choices:
+            latent = task.sample_latent_for_length(n, k_true, g)
+            src = task.render_src(latent, k_src).to(device)
+            src_coef = codec.encode(src)
+            coef = sample_coefficients(diffusion, denoiser, src_coef)
+            pred_choice = length_head(src_coef).argmax(-1)
+            pred_k = torch.tensor(choices, device=device)[pred_choice]
+            length_acc = (pred_k == k_true).float().mean().item()
+            tgt = task.render_tgt(latent, k_true).to(device)
+            given = codec.decode(coef, k_true)
+            # Predicted-length readout: a wrong length cannot match the true sequence,
+            # so those examples score 0 on exact match and on content accuracy.
+            content_ok = 0.0
+            exact_ok = 0.0
+            token_ok = 0.0
+            correct = pred_k == k_true
+            if correct.any():
+                idx = correct.nonzero(as_tuple=False).squeeze(-1)
+                # All correct examples share k_true, so one readout length is enough.
+                pred = codec.decode(coef[idx], k_true)
+                content_ok = content_accuracy(pred, tgt[idx]) * (idx.numel() / n)
+                exact_ok = exact_match(pred, tgt[idx]) * (idx.numel() / n)
+                token_ok = token_accuracy(pred, tgt[idx]) * (idx.numel() / n)
+            rows.append({
+                "k_src": k_src,
+                "k_tgt": k_true,
+                "length_acc": length_acc,
+                "given_content": content_accuracy(given, tgt),
+                "given_exact": exact_match(given, tgt),
+                "given_token": token_accuracy(given, tgt),
+                "pred_content": content_ok,
+                "pred_exact": exact_ok,
+                "pred_token": token_ok,
+            })
+    codec.train(); denoiser.train(); length_head.train()
     return rows
 
 
 def train_masked(task, cfg, device, k_canvas):
     model = MaskedCanvas(task.vocab_size, k_canvas, cfg["n_embd"], cfg["n_layer"], cfg["n_head"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"])
-    g = torch.Generator().manual_seed(cfg["seed"] + 3)
+    g = torch.Generator().manual_seed(cfg["seed"] + 3 + k_canvas)
     t0 = time.perf_counter()
     last = 0.0
     for step in range(cfg["baseline_steps"]):
         k_src = cycle_lengths(cfg["lengths"], step)
-        batch = task.sample(cfg["batch_size"], k_src, k_canvas, generator=g)
-        loss = model.loss(batch.src.to(device), batch.tgt.to(device))
+        src, tgt, _ = draw_pair(task, cfg["batch_size"], k_src, k_canvas, g)
+        loss = model.loss(src.to(device), tgt.to(device))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
         last = loss.item()
         if step % 200 == 0:
             print(f"  mask  {step:4d}  loss {last:.4f}  canvas {k_canvas}")
-    return model, {"masked_loss": last, "masked_seconds": time.perf_counter() - t0}
+    return model, {"masked_loss": last, "masked_seconds": time.perf_counter() - t0, "k_canvas": k_canvas}
 
 
 @torch.no_grad()
 def eval_masked(model, task, cfg, device):
     model.eval()
     rows = []
-    g = torch.Generator().manual_seed(cfg["seed"] + 7)
+    g = torch.Generator().manual_seed(cfg["seed"] + 7 + model.k_canvas)
+    k_tgt = model.k_canvas
     for k_src in cfg["lengths"]:
-        for k_tgt in cfg["eval_lengths"]:
-            batch = task.sample(cfg["eval_size"], k_src, k_tgt, generator=g)
-            src = batch.src.to(device)
-            if k_tgt != model.k_canvas:
-                rows.append({
-                    "model": "masked_canvas",
-                    "k_src": k_src, "k_tgt": k_tgt,
-                    "token_acc": None, "content_acc": None, "exact": None,
-                    "note": f"canvas fixed at {model.k_canvas}; length {k_tgt} was not generated",
-                })
-                continue
-            pred = model.generate(src)
-            tgt = batch.tgt.to(device)
-            rows.append({
-                "model": "masked_canvas",
-                "k_src": k_src, "k_tgt": k_tgt,
-                "token_acc": token_accuracy(pred, tgt),
-                "content_acc": content_accuracy(pred, tgt),
-                "exact": exact_match(pred, tgt),
-                "note": "",
-            })
+        src, tgt, _ = draw_pair(task, cfg["eval_size"], k_src, k_tgt, g)
+        src, tgt = src.to(device), tgt.to(device)
+        pred = model.generate(src)
+        row = {
+            "model": "masked_canvas",
+            "k_src": k_src, "k_tgt": k_tgt,
+            "token_acc": token_accuracy(pred, tgt),
+            "content_acc": content_accuracy(pred, tgt),
+            "exact": exact_match(pred, tgt),
+            "note": f"trained on canvas length {k_tgt}",
+        }
+        row.update(error_breakdown(pred, tgt))
+        rows.append(row)
     return rows
 
 
@@ -211,20 +332,23 @@ def train_index(task, cfg, device):
     model = IndexSeq2Seq(task.vocab_size, max_len, cfg["n_embd"], cfg["n_layer"], cfg["n_head"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"])
     g = torch.Generator().manual_seed(cfg["seed"] + 5)
+    # Same number of updates as the diffusion model, and every training length pair.
+    steps = int(cfg.get("index_steps", cfg["diffusion_steps_train"]))
+    lengths = list(cfg["lengths"])
+    pairs = [(a, b) for a in lengths for b in lengths]
     t0 = time.perf_counter()
     last = 0.0
-    for step in range(cfg["baseline_steps"]):
-        k_src = cycle_lengths(cfg["lengths"], step)
-        k_tgt = cycle_lengths(cfg["lengths"], step + 2)
-        batch = task.sample(cfg["batch_size"], k_src, k_tgt, generator=g)
-        loss = model.loss(batch.src.to(device), batch.tgt.to(device))
+    for step in range(steps):
+        k_src, k_tgt = pairs[step % len(pairs)]
+        src, tgt, _ = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
+        loss = model.loss(src.to(device), tgt.to(device))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
         last = loss.item()
-        if step % 200 == 0:
-            print(f"  index {step:4d}  loss {last:.4f}")
-    return model, {"index_loss": last, "index_seconds": time.perf_counter() - t0}
+        if step % 400 == 0:
+            print(f"  index {step:4d}  loss {last:.4f}  K {k_src}->{k_tgt}")
+    return model, {"index_loss": last, "index_seconds": time.perf_counter() - t0, "index_steps": steps}
 
 
 @torch.no_grad()
@@ -235,47 +359,62 @@ def eval_index(model, task, cfg, device):
     train_lengths = set(cfg["lengths"])
     for k_src in cfg["lengths"]:
         for k_tgt in cfg["eval_lengths"]:
-            batch = task.sample(cfg["eval_size"], k_src, k_tgt, generator=g)
-            pred = model.generate(batch.src.to(device), k_tgt)
-            tgt = batch.tgt.to(device)
-            rows.append({
+            src, tgt, _ = draw_pair(task, cfg["eval_size"], k_src, k_tgt, g)
+            pred = model.generate(src.to(device), k_tgt)
+            tgt = tgt.to(device)
+            row = {
                 "model": "index_seq2seq",
                 "k_src": k_src, "k_tgt": k_tgt,
                 "seen_length": k_tgt in train_lengths,
                 "token_acc": token_accuracy(pred, tgt),
                 "content_acc": content_accuracy(pred, tgt),
                 "exact": exact_match(pred, tgt),
-            })
+            }
+            row.update(error_breakdown(pred, tgt))
+            rows.append(row)
     return rows
 
 
 def run(cfg: dict) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(cfg["seed"])
-    task = make_task(cfg["task"], cfg["vocab_size"], cfg["n_events"])
+    task = make_cfg_task(cfg)
     out = Path(cfg["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
-    print(f"task {task.name}  device {device}  vocab {task.vocab_size}")
+    print(f"task {task.name}  device {device}  vocab {task.vocab_size}  seed {cfg['seed']}")
 
     codec = SignalCodec(task.vocab_size, cfg["n_embd"], cfg["n_basis"],
                         cfg["n_layer"], cfg["n_head"]).to(device)
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)
     denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"]).to(device)
+    length_head = None
+    if getattr(task, "length_choices", None):
+        length_head = LengthHead(cfg["n_embd"], len(task.length_choices)).to(device)
 
     stats = {}
     stats.update(train_codec(codec, task, cfg, device))
     codec_rows = eval_codec(codec, task, cfg["lengths"], min(256, cfg["eval_size"]), cfg["seed"], device)
-    stats.update(train_diffusion(codec, denoiser, diffusion, task, cfg, device))
+    stats.update(train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head))
     diff_rows = eval_diffusion(codec, denoiser, diffusion, task, cfg, device)
+    length_rows = []
+    if length_head is not None:
+        length_rows = eval_length(codec, denoiser, diffusion, length_head, task, cfg, device)
 
-    canvas = max(cfg["lengths"])
-    masked, st = train_masked(task, cfg, device, canvas)
-    stats.update(st)
-    mask_rows = eval_masked(masked, task, cfg, device)
+    mask_rows = []
+    mask_stats = []
+    index_rows = []
+    # One masked model per evaluated length. A canvas cannot emit another length, and
+    # padding a shorter target onto a long canvas would score the pad, not the task.
+    if not cfg.get("skip_baselines"):
+        for k_canvas in cfg["eval_lengths"]:
+            masked, st = train_masked(task, cfg, device, k_canvas)
+            mask_stats.append(st)
+            mask_rows.extend(eval_masked(masked, task, cfg, device))
+        stats["masked"] = mask_stats
 
-    index, st = train_index(task, cfg, device)
-    stats.update(st)
-    index_rows = eval_index(index, task, cfg, device)
+        index, st = train_index(task, cfg, device)
+        stats.update(st)
+        index_rows = eval_index(index, task, cfg, device)
 
     result = {
         "config": cfg,
@@ -285,20 +424,23 @@ def run(cfg: dict) -> dict:
         "diffusion": diff_rows,
         "masked_canvas": mask_rows,
         "index_seq2seq": index_rows,
+        "length": length_rows,
         "params": {
             "codec": sum(p.numel() for p in codec.parameters()),
             "denoiser": sum(p.numel() for p in denoiser.parameters()),
-            "masked": sum(p.numel() for p in masked.parameters()),
-            "index": sum(p.numel() for p in index.parameters()),
+            "index": None if cfg.get("skip_baselines") else sum(p.numel() for p in index.parameters()),
         },
     }
     with open(out / "results.json", "w") as f:
         json.dump(result, f, indent=1)
-    torch.save({
+    payload = {
         "codec": codec.state_dict(),
         "denoiser": denoiser.state_dict(),
         "config": cfg,
-    }, out / "model.pt")
+    }
+    if length_head is not None:
+        payload["length_head"] = length_head.state_dict()
+    torch.save(payload, out / "model.pt")
     print(f"wrote {out / 'results.json'}")
     return result
 

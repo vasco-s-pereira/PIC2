@@ -31,6 +31,17 @@ def test_motif_events_survive_a_length_change():
         assert labels & set(short[i].tolist())
 
 
+def test_length_cue_is_in_the_first_label():
+    task = make_task("reverse", vocab_size=6, n_events=3, length_choices=[16, 24, 32, 40])
+    g = torch.Generator().manual_seed(2)
+    latent = task.sample_latent_for_length(8, 24, g)
+    assert torch.equal(latent["labels"][:, 0], torch.full((8,), 2))
+    assert torch.equal(task.target_length(latent), torch.full((8,), 24))
+    src = task.render_src(latent, 32)
+    # The cue is a source event, so the source rendering contains label 2.
+    assert (src == 2).any()
+
+
 def test_reverse_is_not_a_copy():
     task = make_task("reverse", vocab_size=6, n_events=3)
     g = torch.Generator().manual_seed(1)
