@@ -16,6 +16,9 @@ diffusion_steps_train: 4000
 baseline_steps: 800
 index_steps: 4000
 boundary_weight: 1.0
+recon_weight: 1.0
+# Extra readout lengths during diffusion. Length 40 stays unseen.
+aux_readout: [48, 64]
 lr: 0.001
 seed: 0
 eval_size: 512

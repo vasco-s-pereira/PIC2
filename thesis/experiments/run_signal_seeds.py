@@ -50,6 +50,11 @@ def seed_summary(result: dict) -> dict:
         "index_content": mean_key(index, "content_acc"),
         "index_exact": mean_key(index, "exact"),
         "index_content_seen": mean_key(index, "content_acc", lambda r: r["seen_length"]),
+        "index_teacher_forced_content": mean_key(index, "teacher_forced_content"),
+        "index_teacher_forced_exact": mean_key(index, "teacher_forced_exact"),
+        "index_teacher_forced_content_seen": mean_key(
+            index, "teacher_forced_content", lambda r: r["seen_length"]
+        ),
         "index_loss": result["stats"].get("index_loss"),
         "index_steps": result["stats"].get("index_steps"),
     }
@@ -60,6 +65,12 @@ def seed_summary(result: dict) -> dict:
         out[f"masked_exact_k{k}"] = mean_key(masked, "exact", lambda r, k=k: r["k_tgt"] == k)
         out[f"index_content_k{k}"] = mean_key(index, "content_acc", lambda r, k=k: r["k_tgt"] == k)
         out[f"index_exact_k{k}"] = mean_key(index, "exact", lambda r, k=k: r["k_tgt"] == k)
+        out[f"index_teacher_forced_content_k{k}"] = mean_key(
+            index, "teacher_forced_content", lambda r, k=k: r["k_tgt"] == k
+        )
+        out[f"index_teacher_forced_exact_k{k}"] = mean_key(
+            index, "teacher_forced_exact", lambda r, k=k: r["k_tgt"] == k
+        )
     if result.get("length"):
         rows = result["length"]
         out["length_acc"] = mean_key(rows, "length_acc")
@@ -67,6 +78,12 @@ def seed_summary(result: dict) -> dict:
         out["pred_content"] = mean_key(rows, "pred_content")
         out["given_exact"] = mean_key(rows, "given_exact")
         out["pred_exact"] = mean_key(rows, "pred_exact")
+        for k in (16, 24, 32, 40):
+            out[f"length_acc_k{k}"] = mean_key(rows, "length_acc", lambda r, k=k: r["k_tgt"] == k)
+            out[f"given_content_k{k}"] = mean_key(rows, "given_content", lambda r, k=k: r["k_tgt"] == k)
+            out[f"given_exact_k{k}"] = mean_key(rows, "given_exact", lambda r, k=k: r["k_tgt"] == k)
+            out[f"pred_content_k{k}"] = mean_key(rows, "pred_content", lambda r, k=k: r["k_tgt"] == k)
+            out[f"pred_exact_k{k}"] = mean_key(rows, "pred_exact", lambda r, k=k: r["k_tgt"] == k)
     return out
 
 

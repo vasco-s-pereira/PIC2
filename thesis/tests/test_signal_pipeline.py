@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from data.seq_tasks import MotifTask, StretchTask, make_task
-from model.baselines import MaskedCanvas
+from model.baselines import IndexSeq2Seq, MaskedCanvas
 from model.diffusion import CoeffDenoiser, GaussianDiffusion
 from model.signal_codec import SignalCodec
 
@@ -86,3 +86,12 @@ def test_diffusion_shapes_and_canvas_refuses_another_length():
     assert loss.ndim == 0
     with pytest.raises(ValueError):
         canvas.logits(src_tok, torch.zeros(2, 12, dtype=torch.long))
+
+    index = IndexSeq2Seq(vocab_size=6, max_len=40, n_embd=16, n_layer=1, n_head=2)
+    src_tok = torch.randint(0, 6, (2, 10))
+    tgt_in = torch.randint(0, 6, (2, 5))
+    short = index.logits(src_tok, tgt_in, 16)
+    long = index.logits(src_tok, tgt_in, 32)
+    assert short.shape == (2, 5, 6)
+    assert not torch.equal(short, long)
+    assert index.generate(src_tok, 16).shape == (2, 16)
