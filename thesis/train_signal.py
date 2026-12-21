@@ -205,6 +205,23 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         # If the codec is frozen, gradients still flow from this loss into x0_hat.
         loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
         loss = loss_diff + loss_tok
+        # Training lengths 16, 24 and 32 supervise only 8 of the 40 length-40 times.
+        # Extra readout lengths, still excluding 40, constrain the signal between those grids.
+        for k_aux in cfg.get("aux_readout") or []:
+            if int(k_aux) == 40:
+                raise ValueError("length 40 must stay unseen during training")
+            tgt_aux = task.render_tgt(latent, int(k_aux)).to(device)
+            loss = loss + token_loss(codec.decode_logits(x0_hat, int(k_aux)), tgt_aux, boundary_weight)
+        identity_weight = float(cfg.get("identity_weight", 0.0))
+        if identity_weight:
+            # A clean coefficient tensor should survive one denoiser pass. Without this,
+            # t=0 already moves a true length-40 code off its event centers.
+            t0 = torch.zeros(src.shape[0], device=device, dtype=torch.long)
+            x0_id = denoiser(tgt_coef, t0, src_coef)
+            loss = loss + identity_weight * F.mse_loss(x0_id, tgt_coef)
+            loss = loss + identity_weight * token_loss(
+                codec.decode_logits(x0_id, k_tgt), tgt, boundary_weight
+            )
         # Diffusion training otherwise lets the codec forget how to reconstruct tokens.
         # On reverse that collapse coincided with the failed seeds; on motif the same
         # codec, after training, could no longer read an event boundary back exactly.
@@ -436,7 +453,8 @@ def run(cfg: dict) -> dict:
     print(f"task {task.name}  device {device}  vocab {task.vocab_size}  seed {cfg['seed']}")
 
     codec = SignalCodec(task.vocab_size, cfg["n_embd"], cfg["n_basis"],
-                        cfg["n_layer"], cfg["n_head"]).to(device)
+                        cfg["n_layer"], cfg["n_head"],
+                        fit_grid=cfg.get("fit_grid")).to(device)
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)
     denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"]).to(device)
     length_head = None

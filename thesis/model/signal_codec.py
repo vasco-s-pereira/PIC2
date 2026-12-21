@@ -17,14 +17,36 @@ from .blocks import Block, LayerNorm
 from .positional import TimeEncoding, time_grid
 
 
+def resample_states(states: torch.Tensor, n_times: int) -> torch.Tensor:
+    """Linearly resample (B, K, d) states from t_i = i/K onto t_m = m/n_times.
+
+    The ridge fit otherwise uses the token grid, so the same latent rendered at two
+    lengths becomes two different coefficient tensors. A fixed fit grid removes that
+    dependence from the last encoding step.
+    """
+    B, K, d = states.shape
+    if K == n_times:
+        return states
+    t_src = torch.arange(K, device=states.device, dtype=states.dtype) / K
+    t_dst = torch.arange(n_times, device=states.device, dtype=states.dtype) / n_times
+    idx = torch.searchsorted(t_src, t_dst).clamp(1, K - 1)
+    t0 = t_src[idx - 1]
+    t1 = t_src[idx]
+    weight = ((t_dst - t0) / (t1 - t0).clamp_min(1e-8)).clamp(0, 1)
+    left = states[:, idx - 1]
+    right = states[:, idx]
+    return left + (right - left) * weight.view(1, -1, 1)
+
+
 class SignalCodec(nn.Module):
     def __init__(self, vocab_size: int, n_embd: int = 64, n_basis: int = 16,
                  n_layer: int = 2, n_head: int = 4, ridge: float = 1e-3,
-                 dropout: float = 0.0):
+                 dropout: float = 0.0, fit_grid: int | None = None):
         super().__init__()
         self.vocab_size = vocab_size
         self.n_embd = n_embd
         self.n_basis = n_basis
+        self.fit_grid = None if fit_grid in (None, 0) else int(fit_grid)
         self.tok_emb = nn.Embedding(vocab_size, n_embd)
         self.pos = TimeEncoding(n_embd, n_freqs=16, max_freq=32.0)
         self.basis = ContinuousBasis(n_basis, ridge=ridge)
@@ -62,7 +84,10 @@ class SignalCodec(nn.Module):
 
     def encode(self, tokens: torch.Tensor) -> torch.Tensor:
         """(B, K) -> coefficients (B, N_b, d)."""
-        return self.basis.fit(self.encode_states(tokens))
+        states = self.encode_states(tokens)
+        if self.fit_grid is not None:
+            states = resample_states(states, self.fit_grid)
+        return self.basis.fit(states)
 
     def signal_at(self, coef: torch.Tensor, K: int) -> torch.Tensor:
         """(B, N_b, d), length K -> (B, K, d) signal samples."""
