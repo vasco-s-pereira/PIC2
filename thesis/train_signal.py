@@ -216,8 +216,8 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         if identity_weight:
             # A clean coefficient tensor should survive one denoiser pass. Without this,
             # t=0 already moves a true length-40 code off its event centers.
-            t0 = torch.zeros(src.shape[0], device=device, dtype=torch.long)
-            x0_id = denoiser(tgt_coef, t0, src_coef)
+            t_clean = torch.zeros(src.shape[0], device=device, dtype=torch.long)
+            x0_id = denoiser(tgt_coef, t_clean, src_coef)
             loss = loss + identity_weight * F.mse_loss(x0_id, tgt_coef)
             loss = loss + identity_weight * token_loss(
                 codec.decode_logits(x0_id, k_tgt), tgt, boundary_weight
