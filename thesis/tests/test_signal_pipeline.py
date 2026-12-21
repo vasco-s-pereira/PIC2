@@ -60,6 +60,15 @@ def test_codec_readout_length_is_chosen_after_encoding():
         assert logits.shape == (3, K, 6)
 
 
+def test_fixed_fit_grid_still_decodes_at_a_chosen_length():
+    torch.manual_seed(0)
+    model = SignalCodec(vocab_size=6, n_embd=16, n_basis=8, n_layer=1, n_head=2, fit_grid=24)
+    tokens = torch.randint(0, 6, (2, 18))
+    coef = model.encode(tokens)
+    assert coef.shape == (2, 8, 16)
+    assert model.decode_logits(coef, 30).shape == (2, 30, 6)
+
+
 def test_diffusion_shapes_and_canvas_refuses_another_length():
     diff = GaussianDiffusion(steps=5)
     den = CoeffDenoiser(n_basis=8, n_embd=16, n_layer=1, n_head=2)

@@ -187,14 +187,21 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         k_tgt = cycle_lengths(tgt_lengths, step + 1)
         src, tgt, latent = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
         src, tgt = src.to(device), tgt.to(device)
+        # The coefficient target is otherwise encode(render at k_tgt), so the same
+        # latent becomes a different tensor when the training length changes.
+        # A fixed render length keeps that target still. Length 40 stays unseen.
+        coef_render = cfg.get("coef_render")
+        if coef_render is not None and int(coef_render) == 40:
+            raise ValueError("length 40 must stay unseen during training")
+        tgt_for_coef = tgt if coef_render is None else task.render_tgt(latent, int(coef_render)).to(device)
         if cfg.get("freeze_codec"):
             with torch.no_grad():
                 src_coef = codec.encode(src)
-                tgt_coef = codec.encode(tgt)
+                tgt_coef = codec.encode(tgt_for_coef)
         else:
             src_coef = codec.encode(src)
             with torch.no_grad():
-                tgt_coef = codec.encode(tgt)
+                tgt_coef = codec.encode(tgt_for_coef)
         noise = torch.randn_like(tgt_coef)
         t = torch.randint(0, diffusion.steps, (src.shape[0],), device=device)
         xt = diffusion.q_sample(tgt_coef, t, noise)
@@ -204,7 +211,25 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         # blurred into the background, because most positions are background.
         # If the codec is frozen, gradients still flow from this loss into x0_hat.
         loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
-        loss = loss_diff + loss_tok
+        mse_weight = float(cfg.get("mse_weight", 1.0))
+        loss = mse_weight * loss_diff + loss_tok
+        # Training lengths 16, 24 and 32 supervise only 8 of the 40 length-40 times.
+        # Extra readout lengths, still excluding 40, constrain the signal between those grids.
+        for k_aux in cfg.get("aux_readout") or []:
+            if int(k_aux) == 40:
+                raise ValueError("length 40 must stay unseen during training")
+            tgt_aux = task.render_tgt(latent, int(k_aux)).to(device)
+            loss = loss + token_loss(codec.decode_logits(x0_hat, int(k_aux)), tgt_aux, boundary_weight)
+        identity_weight = float(cfg.get("identity_weight", 0.0))
+        if identity_weight:
+            # A clean coefficient tensor should survive one denoiser pass. Without this,
+            # t=0 already moves a true length-40 code off its event centers.
+            t_clean = torch.zeros(src.shape[0], device=device, dtype=torch.long)
+            x0_id = denoiser(tgt_coef, t_clean, src_coef)
+            loss = loss + identity_weight * F.mse_loss(x0_id, tgt_coef)
+            loss = loss + identity_weight * token_loss(
+                codec.decode_logits(x0_id, k_tgt), tgt, boundary_weight
+            )
         # Diffusion training otherwise lets the codec forget how to reconstruct tokens.
         # On reverse that collapse coincided with the failed seeds; on motif the same
         # codec, after training, could no longer read an event boundary back exactly.
@@ -436,7 +461,8 @@ def run(cfg: dict) -> dict:
     print(f"task {task.name}  device {device}  vocab {task.vocab_size}  seed {cfg['seed']}")
 
     codec = SignalCodec(task.vocab_size, cfg["n_embd"], cfg["n_basis"],
-                        cfg["n_layer"], cfg["n_head"]).to(device)
+                        cfg["n_layer"], cfg["n_head"],
+                        fit_grid=cfg.get("fit_grid")).to(device)
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)
     denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"]).to(device)
     length_head = None
