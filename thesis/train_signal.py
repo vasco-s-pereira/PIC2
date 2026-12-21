@@ -211,7 +211,8 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         # blurred into the background, because most positions are background.
         # If the codec is frozen, gradients still flow from this loss into x0_hat.
         loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
-        loss = loss_diff + loss_tok
+        mse_weight = float(cfg.get("mse_weight", 1.0))
+        loss = mse_weight * loss_diff + loss_tok
         # Training lengths 16, 24 and 32 supervise only 8 of the 40 length-40 times.
         # Extra readout lengths, still excluding 40, constrain the signal between those grids.
         for k_aux in cfg.get("aux_readout") or []:
