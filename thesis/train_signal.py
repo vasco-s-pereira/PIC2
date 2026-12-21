@@ -187,14 +187,21 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         k_tgt = cycle_lengths(tgt_lengths, step + 1)
         src, tgt, latent = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
         src, tgt = src.to(device), tgt.to(device)
+        # The coefficient target is otherwise encode(render at k_tgt), so the same
+        # latent becomes a different tensor when the training length changes.
+        # A fixed render length keeps that target still. Length 40 stays unseen.
+        coef_render = cfg.get("coef_render")
+        if coef_render is not None and int(coef_render) == 40:
+            raise ValueError("length 40 must stay unseen during training")
+        tgt_for_coef = tgt if coef_render is None else task.render_tgt(latent, int(coef_render)).to(device)
         if cfg.get("freeze_codec"):
             with torch.no_grad():
                 src_coef = codec.encode(src)
-                tgt_coef = codec.encode(tgt)
+                tgt_coef = codec.encode(tgt_for_coef)
         else:
             src_coef = codec.encode(src)
             with torch.no_grad():
-                tgt_coef = codec.encode(tgt)
+                tgt_coef = codec.encode(tgt_for_coef)
         noise = torch.randn_like(tgt_coef)
         t = torch.randint(0, diffusion.steps, (src.shape[0],), device=device)
         xt = diffusion.q_sample(tgt_coef, t, noise)
