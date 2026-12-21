@@ -145,8 +145,15 @@ def train_codec(codec, task, cfg, device):
 
 
 def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=None):
-    # Codec stays trainable so the readout can adapt, but the encoder of the source is shared.
-    params = list(denoiser.parameters()) + list(codec.parameters())
+    # By default the codec stays trainable so the readout can adapt. Freezing it keeps
+    # the coefficient target fixed, which is the check for the reverse seed collapse.
+    if cfg.get("freeze_codec"):
+        codec.eval()
+        for p in codec.parameters():
+            p.requires_grad_(False)
+        params = list(denoiser.parameters())
+    else:
+        params = list(denoiser.parameters()) + list(codec.parameters())
     if length_head is not None:
         params += list(length_head.parameters())
     opt = torch.optim.AdamW(params, lr=cfg["lr"])
@@ -162,9 +169,14 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         k_tgt = cycle_lengths(tgt_lengths, step + 1)
         src, tgt, latent = draw_pair(task, cfg["batch_size"], k_src, k_tgt, g)
         src, tgt = src.to(device), tgt.to(device)
-        src_coef = codec.encode(src)
-        with torch.no_grad():
-            tgt_coef = codec.encode(tgt)
+        if cfg.get("freeze_codec"):
+            with torch.no_grad():
+                src_coef = codec.encode(src)
+                tgt_coef = codec.encode(tgt)
+        else:
+            src_coef = codec.encode(src)
+            with torch.no_grad():
+                tgt_coef = codec.encode(tgt)
         noise = torch.randn_like(tgt_coef)
         t = torch.randint(0, diffusion.steps, (src.shape[0],), device=device)
         xt = diffusion.q_sample(tgt_coef, t, noise)
@@ -172,6 +184,7 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         loss_diff = F.mse_loss(x0_hat, tgt_coef)
         # Token loss on the denoised signal. Coefficient MSE alone left the events
         # blurred into the background, because most positions are background.
+        # If the codec is frozen, gradients still flow from this loss into x0_hat.
         loss_tok = token_loss(codec.decode_logits(x0_hat, k_tgt), tgt, boundary_weight)
         loss = loss_diff + loss_tok
         if length_head is not None:
@@ -234,7 +247,9 @@ def eval_diffusion(codec, denoiser, diffusion, task, cfg, device):
             }
             row.update(error_breakdown(pred, tgt))
             rows.append(row)
-    codec.train(); denoiser.train()
+    if not cfg.get("freeze_codec"):
+        codec.train()
+    denoiser.train()
     return rows
 
 
