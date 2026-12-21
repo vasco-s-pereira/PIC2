@@ -35,9 +35,9 @@
  "device": "cuda",
  "stats": {
   "codec_loss": 0.006402413826435804,
-  "codec_seconds": 17.62834728100279,
+  "codec_seconds": 17.80845449899789,
   "diffusion_loss": 0.10037492960691452,
-  "diffusion_seconds": 176.68720901900087
+  "diffusion_seconds": 177.81139517400152
  },
  "codec_source_readout": [
   {
