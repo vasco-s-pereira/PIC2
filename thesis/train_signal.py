@@ -52,6 +52,24 @@ def draw_pair(task, batch, k_src, k_tgt, generator):
     return task.render_src(latent, k_src), task.render_tgt(latent, k_tgt), latent
 
 
+def center_loss(logits, times, labels):
+    """Penalize the predicted time of each labelled event.
+
+    Event centers are a probability-weighted average of the readout grid. A half-token
+    shift can leave content accuracy high and still break an exact match.
+    """
+    K = logits.shape[1]
+    t = torch.arange(K, device=logits.device, dtype=logits.dtype) / K
+    prob = logits.softmax(-1)
+    total = logits.new_zeros(())
+    for e in range(labels.shape[1]):
+        lab = labels[:, e]
+        p = prob.gather(-1, lab[:, None, None].expand(-1, K, 1)).squeeze(-1)
+        center = (p * t).sum(-1) / p.sum(-1).clamp_min(1e-6)
+        total = total + (center - times[:, e]).abs().mean()
+    return total / labels.shape[1]
+
+
 def token_loss(logits, tgt, boundary_weight: float):
     """Cross-entropy, optionally upweighting positions where the target token changes."""
     per = F.cross_entropy(
@@ -198,6 +216,14 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
                 codec.reconstruct_logits(tgt, k_tgt).reshape(-1, task.vocab_size), tgt.reshape(-1)
             )
             loss = loss + recon_weight * loss_recon
+        center_weight = float(cfg.get("center_weight", 0.0))
+        if center_weight and "times" in latent:
+            times = latent["times"].to(device)
+            if getattr(task, "reverse", False):
+                times = 1.0 - times
+            loss = loss + center_weight * center_loss(
+                codec.decode_logits(x0_hat, k_tgt), times, latent["labels"].to(device)
+            )
         if length_head is not None:
             choice = task.length_choices.index(k_tgt)
             target = torch.full((src.shape[0],), choice, device=device, dtype=torch.long)
