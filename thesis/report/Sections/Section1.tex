@@ -1,0 +1,35 @@
+\section{Introduction}
+\label{sec:introduction}
+
+A diffusion language model usually allocates one state per output position before denoising starts. Masked models update tokens on a canvas of chosen length. Continuous embedding models denoise one vector per position on that same kind of grid. Length can still change later, by an end-of-sequence token inside a maximum canvas, by appending another block, or by insert and delete edits. The positions themselves stay tied to the grid that was allocated first.
+
+That constraint matters when the same content should be readable at more than one length, or when the alignment of a token depends on the length that will finally be emitted. On the synthetic tasks in this report, token \(i\) of a length-\(K\) rendering sits at time \(t_i = i/K\). Changing \(K\) changes which token belongs at a given index. A model that only copies indices cannot follow that change. A model that represents the sequence as a function of time can be read at a new set of times after the function has been produced.
+
+The representation used here comes from continuous attention. Martins et al.\ treat a sequence as a vector-valued function of a real coordinate and compute attention as an expectation under a density on that coordinate~\cite{martins2020continuousAttention}. The \(\infty\)-former stores a long memory as a linear combination of radial basis functions and attends to that signal~\cite{martins2022infiniteformer}. Those papers use the signal as memory or as the input to a predictor. They do not diffuse the signal and then emit a new token sequence.
+
+Diffusion of functions already exists for scientific data. Lim et al.\ corrupt functions with a Gaussian process and learn a score in function space~\cite{lim2025functionDiffusion}. Continuous diffusion for text also exists: Diffusion-LM denoises word embeddings~\cite{li2022diffusionlm}, and LD4LG samples a fixed-length latent and lets a decoder emit a variable number of tokens~\cite{lovelace2023ld4lg}. Variable-length text generation by blocks or edits is published as well~\cite{sahoo2024mdlm,arriola2025blockDiffusion,havasi2025editflows}. The open question studied here is narrower. Can a continuous-attention signal be diffused, and can tokens then be read out at a length and alignment that were not fixed before denoising?
+
+The approach has three parts. A codec turns a token sequence into basis coefficients. A denoiser predicts clean coefficients of the target signal, conditioned on the source signal. A readout evaluates the denoised signal at \(t_i = i/K'\) for a length \(K'\) chosen after sampling. Length is not an input to the denoiser. On two length-cued tasks, a separate head can also predict \(K'\) from the source coefficients.
+
+The results so far are synthetic, and this document is a progress report. On the current three-seed comparison, content accuracy is high on all three tasks, including the unseen length 40. Exact match is much lower, and at length 40 it is \(0.080 \pm 0.021\) on reverse and \(0.073 \pm 0.017\) on motif. A diagnostic on motif seed 0 places that loss in the denoiser's clean-coefficient prediction, including from lightly noised true coefficients. Real text has not been run. The reverse seed collapse that appeared before the reconstruction loss is described from the seed scores that remain in the repository.
+
+\subsection{Work Objectives}
+\label{sec:objectives}
+
+The objective of the thesis is to test the stack above on sequences whose content is defined in continuous time, and then to carry the same readout to a small real-text setting. The progress so far has been to implement the codec, the coefficient diffusion model, two baselines, and a length head; to measure three seeds on stretch, motif and reverse; and to locate the remaining exact-match loss at the unseen length.
+
+The concrete objectives of the work reported here are:
+\begin{enumerate}
+\item Encode a token sequence as Gaussian basis coefficients and decode those coefficients at a caller-chosen length.
+\item Denoise the target coefficients from noise, conditioned on the source coefficients, without giving the denoiser the output length.
+\item Read one denoised signal at lengths 16, 24, 32 and 40, and compare content accuracy and exact match with a masked canvas and an index encoder-decoder.
+\item Keep length 40 out of the signal model's training set, so that the length-40 readout is a length-generalisation check.
+\item Record which training changes repaired the reverse seeds, and which changes failed to close the length-40 exact-match gap.
+\end{enumerate}
+
+\subsection{Expected Contributions}
+\label{sec:contributions}
+
+The expected contribution is an evaluated instance of that stack, with the limits stated from measurement. Continuous attention, diffusion language models, and variable-length generation are prior work. The contribution is the combination: diffuse the continuous-time signal, then read tokens whose length and alignment are chosen after denoising.
+
+At this stage the contribution is partial. The synthetic pipeline runs end to end. The current recipe keeps content accuracy near the masked-canvas baseline and above the index baseline once length 40 is included. Exact match at length 40 remains low. The thesis still needs the remaining exact-match work that the measurements justify, a real-text experiment, and the dissertation text. Those items are listed in Section~\ref{sec:schedule}.

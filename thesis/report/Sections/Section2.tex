@@ -1,0 +1,29 @@
+\section{Background}
+\label{sec:background}
+
+\subsection{Continuous attention}
+\label{sec:continuous-attention}
+
+Martins et al.\ start from the observation that a token sequence can be treated as samples of a function \(V\) from a real interval into \(\mathbb{R}^{D}\)~\cite{martins2020continuousAttention}. Scores and values are written with basis functions, and a context vector is an expectation under a density on that interval. Gaussian softmax is one of the densities they use. The output of that attention layer is a context vector. The construction does not by itself generate a sentence, and it does not include a diffusion process.
+
+The \(\infty\)-former uses the same continuous-space attention as a long-term memory~\cite{martins2022infiniteformer}. Memory is a linear combination of a fixed number of radial basis functions. Attention cost then depends on the number of basis functions, rather than on the number of tokens stored so far. The preprint is from 2021; the ACL publication is from 2022. The model is an unbounded memory for a transformer. It does not denoise the stored signal, and it does not decode a new sequence by sampling the signal at freshly chosen times.
+
+The codec in this project uses the basis half of that idea. Tokens are placed on a time grid, mixed, and fitted to a fixed set of Gaussian basis functions. Readout evaluates the fitted signal at whatever times the caller asks for. Continuous attention is used in the codec. The denoiser mixes basis coefficients with ordinary self-attention and cross-attention.
+
+\subsection{Gaussian radial basis}
+\label{sec:basis}
+
+The default codec stores \(N_b = 16\) basis functions and an embedding width \(d = 64\). The centres are spaced on \([0, 1]\). Unless a width is given, the Gaussian standard deviation is \(1/N_b\), which is \(0.0625\) at the default basis count. Coefficients are obtained by a ridge fit with penalty \(10^{-3}\). The stored state is a matrix \(B \in \mathbb{R}^{N_b \times d}\).
+
+Decoding evaluates the basis expansion at the requested times and maps each evaluated vector to a vocabulary distribution. For an output length \(K'\), the times are \(t_i = i/K'\). The same coefficient matrix can therefore be rendered at several lengths. The ridge fit uses the grid on which the sequence was encoded, so the coefficient code of one latent depends on the length used to render it. Section~\ref{sec:sampling-gap} measures that dependence.
+
+A wider basis can represent a sharper event. Raising \(N_b\) to 32 was tried on motif seed 0. The readout of true targets improved, and the samples became worse. That check is in Appendix~\ref{app:failed}.
+
+\subsection{Diffusion on the coefficients}
+\label{sec:diffusion}
+
+Ho, Jain and Abbeel train a denoiser to reverse a Gaussian corruption of a continuous state~\cite{ho2020ddpm}. The model here uses that recipe on the coefficient tensor, with a cosine schedule and 40 diffusion steps. The forward process adds noise to the clean target coefficients. The denoiser receives the noisy coefficients, the diffusion step, and the source coefficients, and predicts the clean target coefficients.
+
+The first implementation predicted the noise and recovered the clean coefficients by dividing by \(\sqrt{\bar\alpha_t}\). At the last diffusion step that division amplified a small error. The current sampler predicts the clean coefficients directly and clamps each sampled coefficient to \([-8, 8]\). Sampling starts from Gaussian noise and applies the ancestral update for 40 steps. The output length is chosen only when the sampled coefficients are decoded.
+
+Two losses sit beside the coefficient objective. A token cross-entropy is computed on the readout of the predicted clean signal, because most motif positions are background and a coefficient error can ignore the events. The current configs also keep a reconstruction loss on the codec during diffusion training, and they add the token readout at lengths 48 and 64. Length 40 is not one of those auxiliary lengths.

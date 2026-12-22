@@ -1,0 +1,30 @@
+\section{Related Work}
+\label{sec:related}
+
+The claim of this project is the stack in Section~\ref{sec:introduction}. The papers below already cover continuous diffusion for text, continuous-time noising, function-space diffusion, and variable-length generation. They are cited so that the narrower claim stays separate from those published results.
+
+\subsection{Discrete diffusion on a fixed canvas}
+\label{sec:related-discrete}
+
+Austin et al.\ define structured discrete diffusion, including an absorbing mask transition that later masked language models use~\cite{austin2021d3pm}. The state is a sequence of categorical variables of chosen length. Sahoo et al.\ show that masked diffusion has a continuous-time objective that is a weighted mixture of masked-language-model losses, and they also give a semi-autoregressive sampler that appends blocks~\cite{sahoo2024mdlm}. Inside each block the positions remain a fixed canvas. Nie et al.\ train LLaDA as an 8B mask predictor~\cite{nie2025llada}. Fine-tuning can emit an end-of-sequence token inside a predetermined maximum, and the same weights can be sampled in blocks. The denoiser still updates tokens on a fixed index grid.
+
+In these papers, ``continuous time'' is the clock of the noising process. The sentence coordinate stays discrete.
+
+\subsection{Continuous diffusion for text}
+\label{sec:related-continuous}
+
+Li et al.\ embed each word and run Gaussian diffusion on the concatenated embeddings of a length-\(n\) sequence~\cite{li2022diffusionlm}. The length \(n\) is part of the representation. Lovelace et al.\ compress text to a fixed-length latent, diffuse that latent, and let a pretrained decoder emit variable-length text~\cite{lovelace2023ld4lg}. That decoder is the nearest published neighbour of ``diffuse something continuous, then emit tokens''. The diffused object is a short grid of latent vectors. Length is decided by the decoder, and the tokens are not read off a continuous-time signal at chosen times.
+
+These papers are the reason the thesis does not claim that continuous diffusion for text is new.
+
+\subsection{Continuous-time signals and function-space diffusion}
+\label{sec:related-signals}
+
+Martins et al.\ supply the continuous-attention representation~\cite{martins2020continuousAttention}. The \(\infty\)-former stores that representation as memory~\cite{martins2022infiniteformer}. Lim et al.\ diffuse functions for scientific data, with a journal version in 2025 and a preprint in 2023~\cite{lim2025functionDiffusion}. Function-space diffusion therefore already exists. The language-specific part left open is a basis representation of a sentence and a readout to a token sequence of uncommitted length.
+
+\subsection{Variable length by blocks or edits}
+\label{sec:related-length}
+
+Arriola et al.\ state that diffusion language models are limited to fixed-length generation, and they recover arbitrary length by an autoregressive product over masked blocks~\cite{arriola2025blockDiffusion}. Positions remain discrete and block-aligned. Havasi et al.\ define a continuous-time Markov chain on strings, with rates for insertion, deletion and substitution~\cite{havasi2025editflows}. The continuous time in that model is the jump clock of the edit chain. Generation is a sequence of discrete edits.
+
+The masked-canvas baseline in Section~\ref{sec:evaluation} is the fixed-length member of this family, trained separately at each scored length. A block baseline that grows length by appending a canvas has not been run.

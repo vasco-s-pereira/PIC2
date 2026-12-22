@@ -1,0 +1,55 @@
+\section{Solution}
+\label{sec:solution}
+
+\subsection{Solution Overview}
+\label{sec:overview}
+
+Figure~\ref{fig:pipeline} is the current three-seed comparison. The pipeline that produced the signal curves has four steps. A source sequence is encoded to coefficients. The target coefficients are sampled by diffusion, conditioned on the source. The sampled signal is decoded at a length chosen after sampling. On the length-cued tasks, that length can come from a head that reads the source coefficients.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/signal_pipeline.png}
+\caption{Current three-seed comparison. Content accuracy and exact match are plotted against target length for reverse, stretch and motif. The vertical dotted line marks length 32, the longest training length. Length 40 is unseen for the signal model and for the index model. Each masked canvas is trained at the length it is scored on.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Synthetic tasks}
+\label{sec:tasks}
+
+Content is a function of \(t \in [0, 1]\). Token \(i\) of a length-\(K\) rendering sits at \(t_i = i/K\).
+
+\begin{itemize}
+\item \textbf{stretch.} \(\mathrm{token}(t) = 1 + \lfloor t \cdot (V - 1) \rfloor\), with vocabulary size 8. Source and target are the same ramp. Changing the length changes which token sits at a given index. Stretch has no background token, so content accuracy equals token accuracy.
+\item \textbf{motif.} Three labelled events at continuous times, painted onto the grid with half-width \(0.045\). Token 0 is background. Vocabulary size is 6. The target length may differ from the source length.
+\item \textbf{reverse.} The same events, with times mirrored. A model that only resamples the source in time gets this task wrong.
+\end{itemize}
+
+Training lengths are 16, 24 and 32. Evaluation uses one source rendering, one denoising pass, and readouts at 16, 24, 32 and 40. On the length-cued variants, the first event label is 1, 2, 3 or 4 and selects target length 16, 24, 32 or 40. Stretch has no such cue.
+
+Content accuracy ignores background tokens on reverse and motif. Exact match requires every token, including background, to be correct. Each reported cell is the mean over seeds 0, 1 and 2 of the mean over source lengths, plus or minus the sample standard deviation across seeds. Scores in the tables are rounded to three decimals. Evaluation uses 512 examples.
+
+\subsection{Signal codec}
+\label{sec:codec}
+
+The codec embeds tokens, adds a time encoding, and optionally mixes them with continuous-attention layers. A ridge fit then stores the sequence as \(B \in \mathbb{R}^{16 \times 64}\). Decoding does not take the source length as part of the latent. The caller passes \(K'\), and the codec evaluates the basis at \(t_i = i/K'\).
+
+The same latent rendered at two lengths produces two coefficient tensors, because the fit grid follows the rendered tokens. A fixed fit grid of 64 was tried as a way to remove that dependence. On motif seed 0 it did not raise length-40 exact match above the current recipe. The numbers are in Appendix~\ref{app:failed}.
+
+\subsection{Signal-to-signal diffusion}
+\label{sec:s2s}
+
+The diffusion state is the coefficient tensor. The denoiser has 3 layers and 4 heads. Each basis coefficient is one position, placed at its basis centre. Self-attention runs over the \(N_b\) positions. Cross-attention reads the source coefficients. The source coefficients are also fused into the denoiser input. Neither of those lengths is the token-sequence length.
+
+Training samples a source length and a target length from \(\{16, 24, 32\}\). The clean target is encoded at the target length. The loss is mean squared error on the predicted clean coefficients, plus the token cross-entropy of the readout, plus the reconstruction loss with weight 1. Reverse uses 800 codec steps, 4000 diffusion steps and 4000 index steps. Stretch and motif use 600 codec steps, 3000 diffusion steps and 3000 index steps. Batch size is 64 and the learning rate is \(0.001\).
+
+\subsection{Arbitrary-length readout}
+\label{sec:readout}
+
+After sampling, the same coefficients are decoded at each evaluation length. The masked baseline cannot do that with one canvas: each masked model is trained and scored at one length, including length 40. The index baseline receives the requested length as an embedding and then generates that many tokens. Positions 32 through 39 exist in the index decoder and are never used in training, because length 40 is unseen.
+
+The auxiliary readout during diffusion uses lengths 48 and 64. Those lengths supervise the token loss on the predicted clean signal. They do not add length 40 to the set of lengths seen by the sampler.
+
+\subsection{Length predictor}
+\label{sec:length-head}
+
+On the length-cued reverse and motif tasks, a length head reads the source coefficients and predicts one of the four lengths. A wrong predicted length scores 0 for that example. Length 40 stays unseen as a training length for the signal. The length-cued latent can still ask for length 40 at evaluation. Stretch is excluded, because the ramp does not say which length to emit. The measured length-head scores are in Section~\ref{sec:length-results}.
