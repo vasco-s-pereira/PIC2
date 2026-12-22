@@ -41,7 +41,8 @@ def resample_states(states: torch.Tensor, n_times: int) -> torch.Tensor:
 class SignalCodec(nn.Module):
     def __init__(self, vocab_size: int, n_embd: int = 64, n_basis: int = 16,
                  n_layer: int = 2, n_head: int = 4, ridge: float = 1e-3,
-                 dropout: float = 0.0, fit_grid: int | None = None):
+                 dropout: float = 0.0, fit_grid: int | None = None,
+                 density: str = "query"):
         super().__init__()
         self.vocab_size = vocab_size
         self.n_embd = n_embd
@@ -50,7 +51,7 @@ class SignalCodec(nn.Module):
         self.tok_emb = nn.Embedding(vocab_size, n_embd)
         self.pos = TimeEncoding(n_embd, n_freqs=16, max_freq=32.0)
         self.basis = ContinuousBasis(n_basis, ridge=ridge)
-        cfg = _AttnCfg(n_embd, n_head, dropout)
+        cfg = _AttnCfg(n_embd, n_head, dropout, density)
         self.blocks = nn.ModuleList([
             Block(cfg, ContinuousSelfAttention(cfg, self.basis)) for _ in range(n_layer)
         ])
@@ -107,10 +108,11 @@ class SignalCodec(nn.Module):
 
 
 class _AttnCfg:
-    def __init__(self, n_embd, n_head, dropout):
+    def __init__(self, n_embd, n_head, dropout, density="query"):
         self.n_embd = n_embd
         self.n_head = n_head
         self.dropout = dropout
+        self.density = density
         self.bias = True
         self.init_var = 0.01
         # Block / MLP read these

@@ -11,7 +11,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .attn_continuous import ContinuousBasis, ContinuousCoeffAttention
 from .positional import TimeEncoding
+from .signal_codec import _AttnCfg
 
 
 def cosine_alpha_bar(steps: int, s: float = 0.008) -> torch.Tensor:
@@ -42,6 +44,23 @@ class GaussianDiffusion(nn.Module):
         return (xt - s * eps) / a.clamp_min(1e-4)
 
 
+class ContinuousDecoderLayer(nn.Module):
+    """nn.TransformerDecoderLayer (post-norm) with continuous attention in both places."""
+
+    def __init__(self, n_embd: int, n_head: int, basis: ContinuousBasis, density: str = "keys"):
+        super().__init__()
+        cfg = _AttnCfg(n_embd, n_head, 0.0, density)
+        self.self_attn = ContinuousCoeffAttention(cfg, basis)
+        self.cross_attn = ContinuousCoeffAttention(cfg, basis)
+        self.mlp = nn.Sequential(nn.Linear(n_embd, 4 * n_embd), nn.GELU(), nn.Linear(4 * n_embd, n_embd))
+        self.ln1, self.ln2, self.ln3 = (nn.LayerNorm(n_embd) for _ in range(3))
+
+    def forward(self, x: torch.Tensor, memory: torch.Tensor) -> torch.Tensor:
+        x = self.ln1(x + self.self_attn(x, x))
+        x = self.ln2(x + self.cross_attn(x, memory))
+        return self.ln3(x + self.mlp(x))
+
+
 class CoeffDenoiser(nn.Module):
     """Predict clean target coefficients from a noisy copy, conditioned on the source.
 
@@ -55,8 +74,12 @@ class CoeffDenoiser(nn.Module):
     Neither length is the token-sequence length.
     """
 
-    def __init__(self, n_basis: int, n_embd: int, n_layer: int = 3, n_head: int = 4):
+    def __init__(self, n_basis: int, n_embd: int, n_layer: int = 3, n_head: int = 4,
+                 attention: str = "discrete", density: str = "keys"):
         super().__init__()
+        if attention not in ("discrete", "continuous"):
+            raise ValueError(f"attention must be discrete or continuous, got {attention!r}")
+        self.attention = attention
         self.n_basis = n_basis
         self.n_embd = n_embd
         self.time_emb = nn.Sequential(
@@ -68,11 +91,17 @@ class CoeffDenoiser(nn.Module):
         # Source coefficients are added onto the noisy target stream as well as being
         # the cross-attention memory. Without this, the first reverse run ignored the source.
         self.fuse = nn.Linear(2 * n_embd, n_embd)
-        layer = nn.TransformerDecoderLayer(
-            d_model=n_embd, nhead=n_head, dim_feedforward=4 * n_embd,
-            dropout=0.0, batch_first=True, activation="gelu",
-        )
-        self.dec = nn.TransformerDecoder(layer, num_layers=n_layer)
+        if attention == "continuous":
+            basis = ContinuousBasis(n_basis)
+            self.dec = nn.ModuleList(
+                [ContinuousDecoderLayer(n_embd, n_head, basis, density) for _ in range(n_layer)]
+            )
+        else:
+            layer = nn.TransformerDecoderLayer(
+                d_model=n_embd, nhead=n_head, dim_feedforward=4 * n_embd,
+                dropout=0.0, batch_first=True, activation="gelu",
+            )
+            self.dec = nn.TransformerDecoder(layer, num_layers=n_layer)
         self.out = nn.Linear(n_embd, n_embd)
         self.register_buffer("centers", torch.linspace(0, 1, n_basis), persistent=False)
 
@@ -93,8 +122,11 @@ class CoeffDenoiser(nn.Module):
         pos = self.pos(self.centers.to(dtype=noisy.dtype))[None]
         src = self.src_in(source) + pos
         tgt = self.fuse(torch.cat([self.tgt_in(noisy), src], dim=-1)) + pos + self._time(t)[:, None]
-        h = self.dec(tgt, src)
-        return self.out(h)
+        if self.attention == "discrete":
+            return self.out(self.dec(tgt, src))
+        for layer in self.dec:
+            tgt = layer(tgt, src)
+        return self.out(tgt)
 
 
 @torch.no_grad()

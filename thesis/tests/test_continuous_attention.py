@@ -79,9 +79,10 @@ def test_hard_attention_limit_reads_out_signal_at_mu():
     torch.testing.assert_close(out, target.expand_as(out), rtol=1e-6, atol=1e-8)
 
 
-def test_gradcheck():
+@pytest.mark.parametrize("density", ["query", "keys"])
+def test_gradcheck(density):
     torch.manual_seed(0)
-    cfg = _cfg(n_embd=4, n_head=2)
+    cfg = _cfg(n_embd=4, n_head=2, density=density)
     attn = ContinuousSelfAttention(cfg, ContinuousBasis(n_basis=6, ridge=1e-2)).double()
     x = torch.randn(2, 7, 4, dtype=torch.float64, requires_grad=True)
     assert torch.autograd.gradcheck(lambda x: attn(x), (x,), eps=1e-6, atol=1e-5)
@@ -102,3 +103,43 @@ def test_prefix_tokens_query_but_are_not_in_signal():
     # changing the prefix changes only its own output (its query), not the others'
     torch.testing.assert_close(y[:, 1:], y2[:, 1:])
     assert not torch.allclose(y[:, 0], y2[:, 0])
+
+
+def test_keys_density_is_the_infinity_former_formula():
+    """mu, sigma^2 from s = K_h q / sqrt(d_h), K_h = B W^K, and z = V_h^T E_p[psi]."""
+    torch.manual_seed(0)
+    basis = ContinuousBasis(n_basis=9).double()
+    attn = ContinuousSelfAttention(_cfg(density="keys"), basis).double()
+    x = torch.randn(1, 14, 8, dtype=torch.float64)
+    out = attn(x)
+    B_x, B_v = basis.fit(x)[0], basis.fit(attn.v(x))[0]
+    heads = []
+    for h in range(2):
+        sl = slice(4 * h, 4 * h + 4)
+        K_h = (B_x @ attn.k.weight.T)[:, sl]                     # keys from the signal's coefficients
+        s = attn.q(x)[0][:, sl] @ K_h.T / math.sqrt(4)
+        mu = torch.sigmoid(s @ attn.w_mu[h] + attn.b_mu[h])
+        var = torch.nn.functional.softplus(s @ attn.w_var[h] + attn.b_var[h])
+        heads.append(basis.expected_psi(mu, var) @ B_v[:, sl])
+    torch.testing.assert_close(out[0], attn.c_proj(torch.cat(heads, -1)))
+
+
+@pytest.mark.parametrize("density,moves", [("query", False), ("keys", True)])
+def test_only_keys_let_the_attended_position_follow_the_content(density, moves):
+    """Change the signal but not the querying prefix: does the prefix look somewhere else?"""
+    torch.manual_seed(0)
+    attn = ContinuousSelfAttention(_cfg(density=density), ContinuousBasis(n_basis=8)).double()
+    attn.record = True
+    x = torch.randn(1, 13, 8, dtype=torch.float64)
+    attn(x, n_prefix=1)
+    before = attn.last_mu[..., 0].clone()
+    x[:, 1:] = x[:, 1:].flip(1)
+    attn(x, n_prefix=1)
+    assert torch.allclose(before, attn.last_mu[..., 0]) != moves
+
+
+def test_attention_can_be_switched_off_and_unknown_density_is_rejected():
+    x = torch.randn(2, 5, 8)
+    assert ContinuousSelfAttention(_cfg(density="none"), ContinuousBasis(8))(x).abs().sum() == 0
+    with pytest.raises(ValueError):
+        ContinuousSelfAttention(_cfg(density="softmax"), ContinuousBasis(8))
