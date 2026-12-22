@@ -94,6 +94,9 @@ class IndexSeq2Seq(nn.Module):
         self.src_emb = nn.Embedding(vocab_size, n_embd)
         self.tgt_emb = nn.Embedding(vocab_size + 1, n_embd)
         self.pos = nn.Embedding(max_len + 1, n_embd)
+        # The requested output length is an input. Index i is a different time at
+        # each length, and the caller already knows K before generation starts.
+        self.len_emb = nn.Embedding(max_len + 1, n_embd)
         self.enc = nn.TransformerEncoder(
             nn.TransformerEncoderLayer(n_embd, n_head, 4 * n_embd, dropout=0.0,
                                        batch_first=True, activation="gelu"),
@@ -110,10 +113,13 @@ class IndexSeq2Seq(nn.Module):
         idx = torch.arange(src.shape[1], device=src.device)
         return self.enc(self.src_emb(src) + self.pos(idx)[None])
 
-    def logits(self, src: torch.Tensor, tgt_in: torch.Tensor) -> torch.Tensor:
+    def logits(self, src: torch.Tensor, tgt_in: torch.Tensor, k_tgt: int) -> torch.Tensor:
+        if k_tgt > self.max_len:
+            raise ValueError(f"index decoder max length is {self.max_len}, got {k_tgt}")
         mem = self._src(src)
         idx = torch.arange(tgt_in.shape[1], device=src.device)
-        h = self.tgt_emb(tgt_in) + self.pos(idx)[None]
+        length = torch.full((src.shape[0],), k_tgt, device=src.device, dtype=torch.long)
+        h = self.tgt_emb(tgt_in) + self.pos(idx)[None] + self.len_emb(length)[:, None]
         causal = nn.Transformer.generate_square_subsequent_mask(tgt_in.shape[1], device=src.device)
         out = self.dec(h, mem, tgt_mask=causal)
         return self.out(out)
@@ -121,7 +127,7 @@ class IndexSeq2Seq(nn.Module):
     def loss(self, src: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
         bos = torch.full((tgt.shape[0], 1), self.bos, device=tgt.device, dtype=torch.long)
         tgt_in = torch.cat([bos, tgt[:, :-1]], dim=1)
-        logits = self.logits(src, tgt_in)
+        logits = self.logits(src, tgt_in, tgt.shape[1])
         return F.cross_entropy(logits.reshape(-1, self.vocab_size), tgt.reshape(-1))
 
     @torch.no_grad()
@@ -130,6 +136,6 @@ class IndexSeq2Seq(nn.Module):
             raise ValueError(f"index decoder max length is {self.max_len}, got {K}")
         ys = torch.full((src.shape[0], 1), self.bos, device=src.device, dtype=torch.long)
         for _ in range(K):
-            nxt = self.logits(src, ys)[:, -1].argmax(-1, keepdim=True)
+            nxt = self.logits(src, ys, K)[:, -1].argmax(-1, keepdim=True)
             ys = torch.cat([ys, nxt], dim=1)
         return ys[:, 1:]

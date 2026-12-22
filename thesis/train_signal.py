@@ -437,8 +437,10 @@ def eval_index(model, task, cfg, device):
     for k_src in cfg["lengths"]:
         for k_tgt in cfg["eval_lengths"]:
             src, tgt, _ = draw_pair(task, cfg["eval_size"], k_src, k_tgt, g)
-            pred = model.generate(src.to(device), k_tgt)
-            tgt = tgt.to(device)
+            src, tgt = src.to(device), tgt.to(device)
+            pred = model.generate(src, k_tgt)
+            bos = torch.full((tgt.shape[0], 1), model.bos, device=device, dtype=torch.long)
+            forced = model.logits(src, torch.cat([bos, tgt[:, :-1]], dim=1), k_tgt).argmax(-1)
             row = {
                 "model": "index_seq2seq",
                 "k_src": k_src, "k_tgt": k_tgt,
@@ -446,6 +448,9 @@ def eval_index(model, task, cfg, device):
                 "token_acc": token_accuracy(pred, tgt),
                 "content_acc": content_accuracy(pred, tgt),
                 "exact": exact_match(pred, tgt),
+                "teacher_forced_token": token_accuracy(forced, tgt),
+                "teacher_forced_content": content_accuracy(forced, tgt),
+                "teacher_forced_exact": exact_match(forced, tgt),
             }
             row.update(error_breakdown(pred, tgt))
             rows.append(row)
