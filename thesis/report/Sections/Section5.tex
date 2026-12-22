@@ -1,0 +1,159 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+This section reports work in progress. Every score below is taken from the current rerun summary, from the run result files, or from the sampling diagnostic files. Earlier comparison numbers that the latest rerun replaced are used only when the text says that the measurement is historical. Those historical scores were recovered from the repository history at the commit before the current rerun, because the current \texttt{signal\_*\_s*} files hold the rerun.
+
+\subsection{Setup}
+\label{sec:setup}
+
+Seeds are 0, 1 and 2. The signal model, the masked canvases and the index model are trained in the same run. The masked canvas is one model per scored length, including 40, each trained for the baseline step budget of that task. The index decoder receives the requested length. Training lengths for the signal model and the index model are 16, 24 and 32. The current recipe is reconstruction weight 1 and auxiliary readout at lengths 48 and 64.
+
+The comparison figure is Figure~\ref{fig:pipeline}. Table~\ref{tab:overall} averages lengths 16, 24, 32 and 40. The overall index means therefore include the unseen length.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Mean content accuracy and exact match over lengths 16, 24, 32 and 40. Current rerun, seeds 0, 1 and 2.}
+\label{tab:overall}
+\begin{tabular}{lcccccc}
+\toprule
+Task & \multicolumn{2}{c}{Signal} & \multicolumn{2}{c}{Masked} & \multicolumn{2}{c}{Index free} \\
+ & content & exact & content & exact & content & exact \\
+\midrule
+reverse & \(0.940 \pm 0.010\) & \(0.451 \pm 0.027\) & \(0.944 \pm 0.007\) & \(0.469 \pm 0.002\) & \(0.740 \pm 0.022\) & \(0.475 \pm 0.101\) \\
+stretch & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(0.811 \pm 0.005\) & \(0.750 \pm 0.000\) \\
+motif & \(0.950 \pm 0.005\) & \(0.455 \pm 0.043\) & \(0.940 \pm 0.005\) & \(0.445 \pm 0.007\) & \(0.659 \pm 0.156\) & \(0.365 \pm 0.263\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Stretch signal content averages \(0.999996\) before rounding. Stretch signal exact match averages \(0.999837\): seeds 0 and 1 are \(1.000\), and seed 2 is \(0.9995\). Index teacher-forced content, including length 40, is \(0.785 \pm 0.020\) on reverse, \(0.915 \pm 0.012\) on stretch and \(0.719 \pm 0.125\) on motif. Teacher-forced exact match equals free-generation exact match on each task.
+
+On the training lengths only, index free-generation content is \(0.949 \pm 0.024\) on reverse, \(1.000 \pm 0.000\) on stretch and \(0.843 \pm 0.200\) on motif. Teacher-forced content on those lengths is \(0.962 \pm 0.022\), \(1.000 \pm 0.000\) and \(0.881 \pm 0.155\).
+
+\subsection{Current three-seed comparison}
+\label{sec:comparison}
+
+Tables~\ref{tab:reverse}, \ref{tab:stretch} and~\ref{tab:motif} give the per-length scores. Signal content stays above \(0.90\) at length 40 on reverse and motif, and stretch content stays at \(1.000\). Exact match falls with length. At length 40, signal exact match is \(0.080 \pm 0.021\) on reverse, \(0.999 \pm 0.001\) on stretch and \(0.073 \pm 0.017\) on motif. The stretch length-40 seeds are \(1.000\), \(1.000\) and \(0.998\). The motif length-40 seeds are \(0.092\), \(0.064\) and \(0.063\). The reverse length-40 seeds are \(0.104\), \(0.065\) and \(0.072\).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Reverse, content accuracy and exact match by target length.}
+\label{tab:reverse}
+\begin{tabular}{lcccccc}
+\toprule
+Length & \multicolumn{2}{c}{Signal} & \multicolumn{2}{c}{Masked} & \multicolumn{2}{c}{Index free} \\
+ & content & exact & content & exact & content & exact \\
+\midrule
+16 & \(0.966 \pm 0.008\) & \(0.761 \pm 0.030\) & \(0.966 \pm 0.011\) & \(0.783 \pm 0.011\) & \(0.973 \pm 0.012\) & \(0.788 \pm 0.059\) \\
+24 & \(0.933 \pm 0.010\) & \(0.474 \pm 0.005\) & \(0.934 \pm 0.012\) & \(0.517 \pm 0.010\) & \(0.925 \pm 0.023\) & \(0.567 \pm 0.121\) \\
+32 & \(0.954 \pm 0.008\) & \(0.490 \pm 0.059\) & \(0.960 \pm 0.006\) & \(0.523 \pm 0.006\) & \(0.949 \pm 0.037\) & \(0.543 \pm 0.226\) \\
+40 & \(0.907 \pm 0.013\) & \(0.080 \pm 0.021\) & \(0.914 \pm 0.011\) & \(0.052 \pm 0.009\) & \(0.112 \pm 0.048\) & \(0.000 \pm 0.000\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Stretch, content accuracy and exact match by target length.}
+\label{tab:stretch}
+\begin{tabular}{lcccccc}
+\toprule
+Length & \multicolumn{2}{c}{Signal} & \multicolumn{2}{c}{Masked} & \multicolumn{2}{c}{Index free} \\
+ & content & exact & content & exact & content & exact \\
+\midrule
+16 & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) \\
+24 & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) \\
+32 & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) \\
+40 & \(1.000 \pm 0.000\) & \(0.999 \pm 0.001\) & \(1.000 \pm 0.000\) & \(1.000 \pm 0.000\) & \(0.244 \pm 0.021\) & \(0.000 \pm 0.000\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Motif, content accuracy and exact match by target length.}
+\label{tab:motif}
+\begin{tabular}{lcccccc}
+\toprule
+Length & \multicolumn{2}{c}{Signal} & \multicolumn{2}{c}{Masked} & \multicolumn{2}{c}{Index free} \\
+ & content & exact & content & exact & content & exact \\
+\midrule
+16 & \(0.975 \pm 0.004\) & \(0.780 \pm 0.033\) & \(0.967 \pm 0.013\) & \(0.786 \pm 0.010\) & \(0.830 \pm 0.259\) & \(0.573 \pm 0.413\) \\
+24 & \(0.942 \pm 0.012\) & \(0.472 \pm 0.048\) & \(0.931 \pm 0.009\) & \(0.482 \pm 0.028\) & \(0.815 \pm 0.195\) & \(0.418 \pm 0.325\) \\
+32 & \(0.962 \pm 0.002\) & \(0.494 \pm 0.080\) & \(0.947 \pm 0.008\) & \(0.467 \pm 0.018\) & \(0.883 \pm 0.146\) & \(0.469 \pm 0.312\) \\
+40 & \(0.920 \pm 0.008\) & \(0.073 \pm 0.017\) & \(0.915 \pm 0.003\) & \(0.046 \pm 0.003\) & \(0.109 \pm 0.030\) & \(0.000 \pm 0.000\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The masked canvas is close to the signal model on content accuracy, and it is slightly higher on reverse exact match at the training lengths. It is trained at length 40, and the signal model is not. At length 40 the masked exact match is still low on reverse and motif: \(0.052 \pm 0.009\) and \(0.046 \pm 0.003\). Stretch is the exception, with masked exact match \(1.000\) at every scored length.
+
+Index free generation is close to the signal model on the training lengths of reverse and stretch. Motif index seed 2 stayed below seeds 0 and 1. At length 16, motif free-generation content was \(0.970\), \(0.989\) and \(0.532\), and teacher-forced content was \(0.973\), \(0.987\) and \(0.546\). The final index training loss was \(0.048\), \(0.053\) and \(0.211\). The step budget stayed at 3000. At length 40, index free-generation exact match is \(0.000 \pm 0.000\) on all three tasks. Teacher-forced content at length 40 is \(0.254 \pm 0.091\) on reverse, \(0.661 \pm 0.048\) on stretch and \(0.233 \pm 0.034\) on motif.
+
+Before the decoder received the requested length, a seed-0 diagnosis averaged free-generation content \(0.364\) on reverse, \(0.461\) on stretch and \(0.345\) on motif, against teacher-forced content \(0.777\), \(0.908\) and \(0.753\). Those figures are the earlier diagnosis, recovered from repository history. On stretch, free generation was \(1.000\) at length 24 and \(0.250\), \(0.344\) and \(0.250\) at lengths 16, 32 and 40. The current tables are the three-seed measurement after the length input.
+
+Exact match is lower than content accuracy because one wrong token spoils the sequence. On the current motif rerun, mean token errors per sequence are \(0.297 \pm 0.046\) at length 16 and \(2.167 \pm 0.149\) at length 40. Among sequences that are not exact, the mean Hamming distance is \(1.226 \pm 0.059\) at length 16 and \(2.335 \pm 0.123\) at length 40. The fraction of errors that sit on an event boundary is \(0.937 \pm 0.012\) at length 16 and \(0.983 \pm 0.007\) at length 40. On reverse seed 0, length-40 content accuracy is \(0.920\), exact match is \(0.104\), mean errors are \(1.974\), and \(0.983\) of those errors are on a boundary.
+
+\subsection{Reverse stability fix}
+\label{sec:reverse-fix}
+
+Before the reconstruction loss, reverse content accuracy was \(0.875\), \(0.169\) and \(0.149\) on seeds 0, 1 and 2. The three-seed mean was \(0.398 \pm 0.413\). Those scores are the historical run. Seeds 1 and 2 did not learn the reverse map.
+
+Keeping a reconstruction loss during diffusion changed that. On seeds 0 through 4, reverse content accuracy with the reconstruction loss alone is \(0.912\), \(0.931\), \(0.904\), \(0.924\) and \(0.915\), mean \(0.917 \pm 0.010\). Length-40 content accuracy on those five seeds is \(0.886 \pm 0.011\). Exact match is \(0.299 \pm 0.019\), and \(0.027 \pm 0.005\) at length 40. On seeds 0, 1 and 2 only, reconstruction alone gives content \(0.916 \pm 0.014\), exact match \(0.293 \pm 0.014\), and length-40 exact match \(0.026 \pm 0.003\).
+
+The same reconstruction loss was measured on stretch and motif before auxiliary readout was added. Stretch content accuracy was \(0.952 \pm 0.014\), and stretch exact match was \(0.349 \pm 0.035\). Motif content accuracy was \(0.900 \pm 0.017\), and motif exact match was \(0.339 \pm 0.021\). The current comparison adds both the reconstruction loss and auxiliary readout on all three tasks.
+
+Adding auxiliary readout on reverse, seeds 0, 1 and 2, gives the current scores: content \(0.940 \pm 0.010\) and exact match \(0.451 \pm 0.027\), with length-40 exact match \(0.080 \pm 0.021\). A frozen codec on reverse seed 1, in the earlier recipe, reached content accuracy \(0.597\). That is one seed, and the reported reverse numbers stay the unfrozen three-seed runs.
+
+The seed scores above are the measurements that remain in the run files and in the repository history.
+
+\subsection{Sampling-gap diagnosis}
+\label{sec:sampling-gap}
+
+The length-40 exact-match gap was diagnosed on motif seed 0 with the reconstruction loss, before auxiliary readout became the default. The diagnostic uses 256 examples, generator seed 11 and source length 32, so its absolute scores differ from the 512-example evaluation.
+
+Decoding the true length-40 coefficients gave exact match \(0.8125\) and mean event-centre error \(0.00042\). The length-40 grid step is \(0.025\). One denoiser pass on lightly noised true coefficients, at diffusion step 0, dropped exact match to \(0.1289\) and raised the centre error to \(0.01136\). The same pass at length 16 stayed at exact match \(0.9961\). At lengths 24 and 32, step-0 exact match was \(0.6289\) and \(0.5547\). The first ancestral step, recorded as chain step 39, had length-40 exact match \(0.03125\) and centre error \(0.01219\). The final sample, chain step 0, had exact match \(0.015625\) and centre error \(0.01591\), with no labelled event missing. A second pass at step 0 dropped exact match from \(0.1328\) to \(0.0586\).
+
+The coefficient code depends on the rendering length. Encoding the true target at length 32 and decoding that code at length 40 gave exact match \(0.1055\). Encoding at length 40 and decoding at length 40 gave \(0.8125\). Of the 40 length-40 readout times, 8 lie on a training grid from lengths 16, 24 and 32. On the final sample, mean squared coefficient error rose from \(0.030\) on the first basis to \(4.000\) on the last. Length-40 sample exact match was \(0.015625\), \(0.027344\) and \(0.015625\) from source lengths 16, 24 and 32.
+
+The same diagnostic on the current motif seed-0 checkpoint, with reconstruction and auxiliary readout, gives oracle exact match \(0.8047\) at length 40. The step-0 prediction has exact match \(0.2344\) and centre error \(0.00640\). The full three-seed evaluation of that recipe has motif length-40 exact match \(0.073 \pm 0.017\). The sample gap is smaller than on the reconstruction-only checkpoint, and it remains large.
+
+Training with length 40 included, and with the reconstruction loss, raised motif length-40 exact match to \(0.102 \pm 0.023\) over seeds 0, 1 and 2. Length 40 was then a training length. Length-16 exact match on that check was \(0.650 \pm 0.031\). The current reported model keeps length 40 unseen.
+
+\subsection{Length from the model}
+\label{sec:length-results}
+
+The length head was retrained on the current signal setup. Table~\ref{tab:length} reports the result. A wrong length scores 0, so the predicted-length scores stay close to the given-length scores when the head recovers the length.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Length-cued reverse and motif on the current signal setup. Seeds 0, 1 and 2.}
+\label{tab:length}
+\begin{tabular}{lccccc}
+\toprule
+Task & Length acc. & \multicolumn{2}{c}{Given length} & \multicolumn{2}{c}{Predicted length} \\
+ & & content & exact & content & exact \\
+\midrule
+reverse & \(0.999 \pm 0.002\) & \(0.893 \pm 0.048\) & \(0.317 \pm 0.111\) & \(0.892 \pm 0.049\) & \(0.317 \pm 0.111\) \\
+motif & \(1.000 \pm 0.000\) & \(0.934 \pm 0.017\) & \(0.443 \pm 0.003\) & \(0.933 \pm 0.017\) & \(0.443 \pm 0.003\) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reverse length accuracy is \(0.998644\) before rounding to three decimals, with seeds \(1.000\), \(0.996\) and \(1.000\). Motif length accuracy is \(0.999837\), with seeds \(1.000\), \(1.000\) and \(0.9995\). Reverse given-length content is \(0.945\), \(0.851\) and \(0.882\). Motif given-length content is \(0.940\), \(0.914\) and \(0.946\). At length 40, reverse given-length exact match is \(0.043 \pm 0.024\), and motif given-length exact match is \(0.075 \pm 0.004\). Per-length scores are in Appendix~\ref{app:length}.
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+The tasks are synthetic, with vocabularies of 6 or 8 tokens and sequences of length at most 40. Real text has not been trained. The denoiser uses ordinary attention over basis coefficients. Continuous attention is used in the codec.
+
+Length-40 exact match remains the main measured gap for reverse and motif, with length 40 unseen. The diagnostic on motif seed 0 places the alignment loss in the one-step clean-coefficient prediction. Training at length 40 raised motif exact match and is outside the unseen-length protocol used for the reported comparison.
+
+The index baseline still fails at length 40, where its higher positions were not trained. Motif index seed 2 also stayed below the other two seeds on the training lengths. The masked baseline is scored fairly at each length only because a separate model is trained for that length.
+
+The reverse repair is supported by the seed scores before and after the reconstruction loss. Those scores are the measurements used in Section~\ref{sec:reverse-fix}.

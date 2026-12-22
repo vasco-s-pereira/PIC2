@@ -1,0 +1,36 @@
+\documentclass[a4paper]{article}
+\input{Preamble_commands}
+\begin{document}
+\selectlanguage{english}
+\title{This is the Title of the Thesis and it can be a very Big Title covering More than One Line}
+\author{Vasco Pereira}
+\istid{103368}
+\email{username@tecnico.ulisboa.pt}
+\advisors{John Doe, Jane Doa}
+\maketitle
+\thispagestyle{empty}
+\begin{abstract}
+This progress report describes a sequence model that encodes tokens as a continuous-time signal, diffuses the basis coefficients of that signal, and reads tokens out at a length chosen after denoising. Continuous diffusion for text, continuous-time noising clocks, function-space diffusion, and variable-length generation by blocks or edits are already published. The stack studied here is continuous-attention signals, diffusion of those signals, and a readout whose length and alignment are chosen after denoising.
+
+The experiments so far are synthetic. Three tasks define content as a function of time: stretch, motif, and reverse. Training lengths are 16, 24 and 32. Evaluation reads the same denoised signal at lengths 16, 24, 32 and 40. Length 40 is unseen for the signal model. The current three-seed comparison uses a reconstruction loss and an auxiliary readout at lengths 48 and 64. Mean content accuracy is \(0.940 \pm 0.010\) on reverse, \(1.000\) on stretch after rounding to three decimals, and \(0.950 \pm 0.005\) on motif. Motif exact match at length 40 is \(0.073 \pm 0.017\). This draft is a progress report.
+\keywords{continuous attention, diffusion models, variable-length readout, sequence-to-sequence}
+\clearpage
+\end{abstract}
+\tableofcontents
+\thispagestyle{empty}
+\clearpage
+\input{Sections/Section1.tex}  % Introduction
+\input{Sections/Section2.tex}  % Background
+\input{Sections/Section3.tex}  % Related work
+\input{Sections/Section4.tex}  % Solution
+\input{Sections/Section5.tex}  % Evaluation
+\input{Sections/Section6.tex}  % Work Schedule
+\clearpage
+\addcontentsline{toc}{section}{\refname}
+\normalem
+\bibliography{./Bibliography}
+\ULforem
+\clearpage
+\appendix
+\input{Sections/AppendixA.tex}
+\end{document}

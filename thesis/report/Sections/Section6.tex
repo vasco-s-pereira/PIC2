@@ -1,0 +1,15 @@
+\section{Work Schedule}
+\label{sec:schedule}
+
+The synthetic pipeline, the three-seed comparison, the reverse reconstruction fix, the index length input, the length-head rerun and the motif sampling diagnosis are done. The official calendar dates for the remaining PIC2 milestones were not part of the materials used for this draft, so the schedule below is ordered by work rather than by invented months. The title, email and advisors of the dissertation are still the template placeholders.
+
+The remaining work is:
+\begin{enumerate}
+\item \textbf{Length-40 exact match.} Motif length-40 exact match is \(0.073 \pm 0.017\) and reverse length-40 exact match is \(0.080 \pm 0.021\), with length 40 unseen. The next checks should follow the diagnostic in Section~\ref{sec:sampling-gap}: the one-step clean-coefficient prediction, including from lightly noised true coefficients. Attempts that already failed to beat the current motif seed-0 result are listed in Appendix~\ref{app:failed} and will not be repeated as the default.
+\item \textbf{Index length 40.} After the length input, free generation is close to teacher forcing on the training lengths. Length 40 stays at exact match \(0.000\). A separate check can train the index model at length 40 if the comparison needs that baseline to have seen the length. Motif index seed 2 can be retrained with the same step budget before that comparison is treated as stable.
+\item \textbf{Real text.} A later experiment would train the same coefficient diffusion on a small subword corpus, read the denoised signal at the gold length and at a predicted length, and compare token accuracy, exact match and length error with a masked canvas and an autoregressive baseline. That experiment has not been run.
+\item \textbf{Readout and alignment scores.} Content accuracy hides boundary errors. A continuous event-time score, and a readout that predicts event edges, are still proposals. They are aimed at the exact-match gap, and they have not been implemented.
+\item \textbf{Writing.} The dissertation text, the replication notes for the synthetic runs, and the final revision come after the remaining measurements. This progress report is the current write-up. The placeholders for the title, email and advisors will be replaced by the student.
+\end{enumerate}
+
+Phase 1 of the repository remains a separate classifier comparison. On the position-only synthetic task, discrete attention scored \(0.864\), continuous attention scored \(0.860\), and the Bayes accuracy was \(0.869\). The constant-difficulty length sweeps and the truncated-readout checks listed with that classifier are still open, and they are outside the signal-diffusion comparison above.
