@@ -1,0 +1,26 @@
+task reverse  device cpu  vocab 6  seed 0
+  codec    0  loss 3.5880  K 16->16
+  codec  200  loss 0.2984  K 32->16
+  codec  400  loss 0.0074  K 24->24
+  codec  600  loss 0.0070  K 16->32
+  diff     0  loss 27.9675  x0_mse 0.7594  K 16->24
+  diff   200  loss 9.1144  x0_mse 6.1367  K 32->16
+  diff   400  loss 2.8057  x0_mse 0.3246  K 24->32
+  diff   600  loss 2.1673  x0_mse 0.3814  K 16->24
+  diff   800  loss 4.4773  x0_mse 3.2648  K 32->16
+  diff  1000  loss 0.9977  x0_mse 0.2866  K 24->32
+  diff  1200  loss 1.0592  x0_mse 0.2590  K 16->24
+  diff  1400  loss 2.1118  x0_mse 1.6397  K 32->16
+  diff  1600  loss 0.5986  x0_mse 0.1888  K 24->32
+  diff  1800  loss 0.5804  x0_mse 0.2016  K 16->24
+  diff  2000  loss 1.2236  x0_mse 0.8527  K 32->16
+  diff  2200  loss 0.4313  x0_mse 0.1235  K 24->32
+  diff  2400  loss 0.4798  x0_mse 0.1353  K 16->24
+  diff  2600  loss 0.8245  x0_mse 0.5387  K 32->16
+  diff  2800  loss 0.4248  x0_mse 0.1108  K 24->32
+  diff  3000  loss 0.4982  x0_mse 0.1349  K 16->24
+  diff  3200  loss 0.6655  x0_mse 0.3528  K 32->16
+  diff  3400  loss 0.3928  x0_mse 0.0988  K 24->32
+  diff  3600  loss 0.4294  x0_mse 0.1239  K 16->24
+  diff  3800  loss 0.5225  x0_mse 0.2655  K 32->16
+wrote runs/attn_reverse_keys_cont_s0/results.json

@@ -28,6 +28,7 @@ class ModelConfig:
     basis_sigma: float | None = None  # default 1 / n_basis
     ridge: float = 1e-3
     init_var: float = 0.01          # initial sigma_i^2 of the attention densities
+    density: str = "query"          # "keys" (infinity-former) | "query"; see attn_continuous.py
 
 
 class SequenceClassifier(nn.Module):

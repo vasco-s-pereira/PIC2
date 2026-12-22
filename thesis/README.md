@@ -219,7 +219,7 @@ The masked canvas cannot emit a length other than the canvas it was built with. 
 
 ### Length from the model
 
-The length head was retrained on the length-cued reverse and motif tasks with the current signal setup: reconstruction loss and auxiliary readout at lengths 48 and 64. Seeds are 0, 1, and 2. A wrong predicted length scores 0 for that example. Length 40 stayed unseen as a training length for the signal, and the length-cued latent can still ask for length 40 at evaluation.
+The length head was retrained on the length-cued reverse and motif tasks with the current signal setup: reconstruction loss and auxiliary readout at lengths 48 and 64. Seeds are 0, 1, and 2. A wrong predicted length scores 0 for that example. These runs are not unseen-length runs. To train the head on every length it must predict, `train_diffusion` draws target lengths from `eval_lengths`, so the codec, the denoiser and the head all see length 40 during training. The comment "Length 40 stays unseen" in the length-cued configs refers only to the auxiliary readout lengths.
 
 | Task | Length accuracy | Content, given length | Content, predicted length | Exact, given length | Exact, predicted length |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -262,6 +262,65 @@ The decoder now receives the requested length as an embedding. The tables at the
 Two earlier reverse runs are not the reported result. Noise prediction produced content accuracy near 0.16. Clean-coefficient prediction without the token loss reached token accuracy near 0.69, which is close to the background rate, and content accuracy near 0.05.
 
 A later check froze the codec during reverse training on seed 1. Content accuracy rose from 0.169 to 0.597. That is one seed, and it is still well below the seed-0 result, so the reported reverse numbers stay the unfrozen three-seed runs.
+
+## Continuous attention: query-only density against the infinity-former
+
+`ContinuousSelfAttention` used to compute each head's density from the query alone:
+\(\mu_i = \mathrm{sigmoid}(w_\mu^\top q_i + b_\mu)\) and \(\sigma_i^2 = \mathrm{softplus}(w_\sigma^\top q_i + b_\sigma)\).
+The \(\infty\)-former (Martins et al., 2022, Eqs. 8 to 10) first compares the query with keys built from the signal,
+\(s_i = K_h q_i / \sqrt{d_h}\) with \(K_h = B W^K_h \in \mathbb{R}^{N_b \times d_h}\), and applies the two affine maps to \(s_i\).
+Without keys, where a head looks cannot depend on what the signal contains, only on the querying token.
+Martins et al. (2020) also have no keys in their text classifier, where one document vector gives \((\mu, \sigma^2)\),
+so the old version is a legitimate variant, but it is not the attention the thesis cites as its backbone.
+
+Both are now available. `density: keys` is the \(\infty\)-former form, `query` is the earlier form and stays the
+default, so the configs reproduce the reported runs, and `none` removes the attention for an ablation. The codec takes
+`codec_density`. The denoiser takes `denoiser_attention: continuous`, which replaces softmax self- and cross-attention
+over the \(N_b\) coefficient positions with continuous attention over the coefficient signals, using the same keys.
+Still not implemented: the \(\infty\)-former's convolutional smoothing before the fit, its KL penalty on \(\sigma^2\),
+the unbounded memory and sticky memories, which serve long streams and are not needed for whole short sequences,
+and truncation of the densities to \([0, 1]\).
+
+### What changes
+
+`experiments/content_lookup.py` isolates the difference. Four events with random names and values sit at random times,
+a prefix token names one of them, and one attention layer must return its value. Chance is 0.2. Trained at length 32,
+also scored at 64. Seeds 0, 1 and 2, 3000 steps, `experiments/out/content_lookup.json`:
+
+| Attention | Heads | Accuracy, length 32 | Accuracy, length 64 |
+| --- | ---: | ---: | ---: |
+| softmax | 1 | 1.000 ± 0.000 | 1.000 ± 0.000 |
+| continuous, query only | 1 | 0.735 ± 0.079 | 0.639 ± 0.025 |
+| continuous, keys | 1 | 0.865 ± 0.175 | 0.710 ± 0.158 |
+| softmax | 4 | 1.000 ± 0.000 | 1.000 ± 0.000 |
+| continuous, query only | 4 | 0.922 ± 0.025 | 0.791 ± 0.034 |
+| continuous, keys | 4 | 0.994 ± 0.004 | 0.791 ± 0.015 |
+
+Keys help the lookup at the training length. Neither continuous form matches softmax, and neither transfers to length 64.
+With a single unimodal density per head, a search over the signal is still harder than a softmax over positions.
+
+`experiments/attention_ablation.py` runs the current recipe (reconstruction loss, auxiliary readout at 48 and 64,
+length 40 unseen, baselines skipped) with each variant. Seeds 0, 1 and 2. These runs are on CPU, so the `query` rows
+differ from the GPU runs reported above, for example motif exact match 0.422 ± 0.078 here against 0.455 ± 0.043.
+Compare the rows of this table with each other only. `experiments/out/attention_ablation.json`:
+
+| Task | Codec density | Denoiser | Content | Exact | Length-40 content | Length-40 exact |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| motif | query | softmax | 0.933 ± 0.013 | 0.422 ± 0.078 | 0.899 ± 0.016 | 0.065 ± 0.025 |
+| motif | keys | softmax | 0.948 ± 0.008 | 0.468 ± 0.014 | 0.916 ± 0.011 | 0.076 ± 0.013 |
+| motif | none | softmax | 0.935 ± 0.021 | 0.427 ± 0.037 | 0.901 ± 0.023 | 0.064 ± 0.009 |
+| motif | keys | continuous | 0.937 ± 0.006 | 0.471 ± 0.022 | 0.904 ± 0.010 | 0.078 ± 0.010 |
+| reverse | query | softmax | 0.934 ± 0.014 | 0.446 ± 0.029 | 0.903 ± 0.015 | 0.082 ± 0.013 |
+| reverse | keys | softmax | 0.933 ± 0.021 | 0.437 ± 0.019 | 0.900 ± 0.019 | 0.074 ± 0.008 |
+| reverse | none | softmax | 0.923 ± 0.014 | 0.367 ± 0.048 | 0.892 ± 0.014 | 0.054 ± 0.003 |
+| reverse | keys | continuous | 0.939 ± 0.014 | 0.385 ± 0.026 | 0.911 ± 0.014 | 0.063 ± 0.006 |
+
+With three seeds, keys and query are within noise on both tasks. On motif, keys gave the higher means and a much smaller
+spread across seeds, and query was no better than a codec without attention. On reverse, removing the attention lowered
+exact match from 0.446 to 0.367, so the codec attention matters there. A continuous-attention denoiser did not help:
+it matched the softmax denoiser on motif and lowered reverse exact match from 0.437 to 0.385. The length-40 exact-match
+gap is unchanged by every variant, which agrees with the diagnosis that places it in the denoiser's coefficient
+prediction rather than in the codec.
 
 ## What is still open
 
