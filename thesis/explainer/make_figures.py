@@ -390,8 +390,77 @@ def fig_signal_diffusion():
     fig.savefig(IMG / "signal_diffusion.png"); plt.close(fig)
 
 
+# ---------------------------------------------------------------------------- query vs keys
+def _run_scores(run_dir):
+    import json
+    d = json.loads((ROOT / "runs" / run_dir / "results.json").read_text())
+    rows = d["diffusion"]
+    mean = lambda key, ks: float(np.mean([r[key] for r in rows if r["k_tgt"] in ks]))
+    return {"exact": mean("exact", (16, 24, 32, 40)), "exact40": mean("exact", (40,)),
+            "loss": d["stats"]["diffusion_loss"]}
+
+
+def fig_keys_vs_query():
+    """Per-seed exact match of the GPU runs, query-only density against infinity-former keys."""
+    import json
+    tasks = ("reverse", "stretch", "motif")
+    fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.6), gridspec_kw={"width_ratios": [1, 1, 1.15]})
+    for ax, metric, title in ((axes[0], "exact", "Exact match, mean over lengths 16-40"),
+                              (axes[1], "exact40", "Exact match at the unseen length 40")):
+        for j, (suffix, label, colour) in enumerate((("", "query only", "#ff7f0e"),
+                                                     ("_keys_gpu", "keys (infinity-former)", "#2a9d59"))):
+            for i, task in enumerate(tasks):
+                vals = [_run_scores(f"signal_{task}_s{s}{suffix}")[metric] for s in range(3)]
+                x = i + (j - 0.5) * 0.32
+                ax.bar(x, np.mean(vals), 0.3, color=colour, alpha=0.35, label=label if i == 0 else None)
+                ax.scatter([x] * 3, vals, color=colour, s=18, zorder=3)
+        ax.set_xticks(range(3)); ax.set_xticklabels(tasks); ax.set_title(title, fontsize=10)
+        ax.set_ylim(0, 1.05)
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    axes[0].annotate("reverse seed 0\nwith keys did\nnot converge", xy=(0.16, 0.02), xytext=(0.55, 0.62),
+                     fontsize=8, arrowprops=dict(arrowstyle="->", lw=0.8))
+    look = json.loads((ROOT / "experiments/out/content_lookup.json").read_text())["results"]
+    names = (("discrete", "softmax", "#1f77b4"), ("query", "continuous,\nquery only", "#ff7f0e"),
+             ("keys", "continuous,\nkeys", "#2a9d59"))
+    ax = axes[2]
+    for i, (key, label, colour) in enumerate(names):
+        for j, heads in enumerate((1, 4)):
+            vals = look[f"{key}/heads{heads}"]["acc_k32"]
+            x = i + (j - 0.5) * 0.36
+            ax.bar(x, np.mean(vals), 0.32, color=colour, alpha=0.35 if heads == 1 else 0.7)
+            ax.scatter([x] * len(vals), vals, color=colour, s=14, zorder=3)
+            ax.text(x, 0.03, f"{heads}h", ha="center", fontsize=7)
+    ax.axhline(0.2, ls=":", c="grey", lw=1); ax.text(2.45, 0.22, "chance", fontsize=7, color="grey", ha="right")
+    ax.set_xticks(range(3)); ax.set_xticklabels([n[1] for n in names], fontsize=8)
+    ax.set_ylim(0, 1.05); ax.set_title("Content lookup, accuracy at length 32", fontsize=10)
+    fig.tight_layout(); fig.savefig(IMG / "keys_vs_query.png"); plt.close(fig)
+
+
+def fig_schedule():
+    """PIC2 deadlines and the planned 2027 schedule, as in the progress report."""
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"]
+    bars = [("Training stability", 0, 2), ("Exact match at length 40", 1, 4), ("Index baseline", 1, 3),
+            ("Text data, basis size, length head", 2, 5), ("Text experiments and baselines", 3, 7),
+            ("Readout and alignment metrics", 4, 7), ("Dissertation writing", 5, 9), ("Revision", 9, 10)]
+    fig, ax = plt.subplots(figsize=(11, 3.6))
+    for i, (name, a, b) in enumerate(bars):
+        ax.barh(i, b - a, left=a, height=0.55, color="#2f6fdf" if "Text" in name else "#9aa7bd")
+    marks = ((14 / 31, "PIC2 report, 15 Jan ", "right"), (1 + 4 / 28, " PIC2 discussion, by 5 Feb", "left"),
+             (9.9, "dissertation submitted ", "right"))
+    for x, label, ha in marks:
+        ax.axvline(x, color="black", lw=1, ls="--")
+        ax.text(x, -0.85, label, fontsize=8, va="center", ha=ha)
+    ax.set_yticks(range(len(bars))); ax.set_yticklabels([b[0] for b in bars]); ax.invert_yaxis()
+    ax.set_xticks(np.arange(10) + 0.5); ax.set_xticklabels(months); ax.set_xlim(0, 10)
+    ax.set_xticks(range(11), minor=True); ax.grid(axis="x", which="minor", color="#e3e6ee")
+    ax.tick_params(axis="x", which="minor", length=0); ax.set_ylim(len(bars) - 0.4, -1.3)
+    ax.set_title("2027 schedule (proposal, as in the progress report)", fontsize=10)
+    fig.tight_layout(); fig.savefig(IMG / "schedule.png"); plt.close(fig)
+
+
 if __name__ == "__main__":
     for fn in (fig_roadmap, fig_diffusion_sketch, fig_signal_diffusion,
                fig_task, fig_bayes_vs_K, fig_basis, fig_attention_compare, fig_conditioning,
-               fig_training_curves, fig_compare_bars, fig_ablations, fig_cost, copy_existing):
+               fig_training_curves, fig_compare_bars, fig_ablations, fig_cost, copy_existing,
+               fig_keys_vs_query, fig_schedule):
         fn(); print("done", fn.__name__)
