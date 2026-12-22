@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signal-to-Signal Diffusion for Language — Thesis Explainer</title>
+<meta name="claude:search" content="An illustrated explainer of a master's thesis on diffusion models for language that read out a sequence of any length from a continuous-time signal. It covers the theory of diffusion and continuous attention, synthetic experiments with tables and plots, a comparison of two forms of continuous attention, related work, an evaluation plan and a schedule. Long single page with a section menu on the left.">
 <script>
   window.MathJax = { tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] } };
 </script>
@@ -71,18 +72,18 @@
 <nav>
   <h2>Contents</h2>
   <a href="#tldr">0. TL;DR</a>
-  <a href="#goal">1. Official thesis goal</a>
+  <a href="#goal">1. Thesis goal and requirements</a>
   <a href="#theory-diffusion">2. Theory: diffusion models</a>
   <a class="sub" href="#ddpm">2.1 Continuous DDPM</a>
   <a class="sub" href="#discrete-diff">2.2 Discrete language diffusion</a>
   <a class="sub" href="#limitation">2.3 The fixed-length bottleneck</a>
   <a href="#theory-continuous">3. Theory: continuous attention</a>
   <a class="sub" href="#signal">3.1 States → signal</a>
-  <a class="sub" href="#density">3.2 Gaussian attention</a>
+  <a class="sub" href="#density">3.2 Gaussian attention: two forms</a>
   <a class="sub" href="#closedform">3.3 Closed-form read-out</a>
   <a class="sub" href="#cost">3.4 Complexity</a>
   <a href="#proposal">4. Proposal: signal-to-signal diffusion</a>
-  <a href="#phase1">5. Phase 1 so far</a>
+  <a href="#phase1">5. Phase 1: the classifier study</a>
   <a class="sub" href="#task">5.1 Synthetic task</a>
   <a class="sub" href="#bayes">5.2 Bayes-optimal ceiling</a>
   <a class="sub" href="#posonly">5.3 Position-only variant</a>
@@ -94,32 +95,48 @@
   <a class="sub" href="#r-length">6.3 Length generalisation</a>
   <a class="sub" href="#r-cost">6.4 Cost vs K</a>
   <a class="sub" href="#r-ablations">6.5 Ablations</a>
-  <a href="#pipeline">7. Signal pipeline, now implemented</a>
-  <a href="#ideas">8. New ideas</a>
-  <a href="#next">9. Still open</a>
-  <a href="#codemap">10. Code map</a>
+  <a href="#pipeline">7. Signal pipeline and results</a>
+  <a href="#keys">8. Query only, or ∞-former keys?</a>
+  <a class="sub" href="#keys-impl">8.1 What was implemented</a>
+  <a class="sub" href="#keys-lookup">8.2 Content-lookup test</a>
+  <a class="sub" href="#keys-pipeline">8.3 In the pipeline</a>
+  <a class="sub" href="#keys-verdict">8.4 Verdict</a>
+  <a href="#related">9. Related work</a>
+  <a href="#text">10. From synthetic tasks to text</a>
+  <a href="#evalplan">11. How the thesis will be evaluated</a>
+  <a href="#ideas">12. Ideas: done, tried, proposed</a>
+  <a href="#next">13. Status and what is open</a>
+  <a href="#pic2">14. PIC2: report, presentation, schedule</a>
+  <a class="sub" href="#pic2-rules">14.1 What PIC2 requires</a>
+  <a class="sub" href="#pic2-report">14.2 The report</a>
+  <a class="sub" href="#pic2-schedule">14.3 Schedule</a>
+  <a class="sub" href="#pic2-questions">14.4 Questions to prepare</a>
+  <a href="#codemap">15. Code map</a>
 </nav>
 
 <main>
 <h1>Signal-to-Signal Diffusion for Language</h1>
-<div class="subtitle">Thesis explainer: diffusion models + continuous-time attention, and the Phase&nbsp;1 experiments already done in <code>PIC2/thesis</code></div>
+<div class="subtitle">Thesis explainer: diffusion models + continuous-time attention, what is built in <code>PIC2/thesis</code>, what was measured, and what comes next. Updated 22 December 2026.</div>
 
 <!-- ======================================================================= -->
 <section id="tldr">
 <div class="tldr">
 <h3 style="margin-top:0">TL;DR</h3>
 <ul>
-  <li><b>Thesis goal:</b> build diffusion models for language that do not fix the output length in advance. Discrete language diffusion is limited because every sample lives on a fixed lattice of token slots. The idea is to represent sequences as continuous-time vector signals, diffuse those signals, and then decode a sequence of any length.</li>
-  <li><b>Key ingredient:</b> continuous-time attention from the ∞-former. It turns a sequence of \(K\) hidden states into a smooth signal \(\bar X(t)\) on \(t\in[0,1]\), and lets each query read from that signal with a Gaussian density.</li>
-  <li><b>Where we are:</b> Phase&nbsp;1 validates that backbone. On a synthetic classifier with a known Bayes-optimal ceiling, continuous attention matches discrete softmax to within about 1 point (0.860 vs 0.864 on the position-only task; ceiling 0.869), and with fixed \(N_b=32\) it is 6× faster at \(K=2048\).</li>
-  <li><b>What is built now:</b> a pipeline encodes a sequence as basis coefficients, diffuses those coefficients conditioned on a source signal, and reads tokens out at a length chosen after denoising. On the current setup, reconstruction loss plus auxiliary readout at lengths 48 and 64, three-seed content accuracy is 0.940 ± 0.010 on reverse, 1.000 ± 0.000 on stretch and 0.950 ± 0.005 on motif. Motif length-40 exact match is 0.073 ± 0.017, with length 40 unseen. The index decoder receives the requested length. On the training lengths, free generation is close to teacher forcing. At length 40, index exact match is 0.000 ± 0.000.</li>
-  <li><b>What is left:</b> exact match at length 40, index positions beyond the training lengths, real text, and the Phase&nbsp;1 checks that were already open.</li>
+  <li><b>Thesis goal:</b> diffusion models for language that do not fix the output length in advance. The sequence becomes a continuous-time signal, the signal is denoised by diffusion, and tokens are read out at a length chosen only after denoising.</li>
+  <li><b>Key ingredient:</b> continuous attention (Martins et al., 2020; ∞-former, 2022). \(K\) hidden states become a smooth signal \(\bar X(t)=B^\top\psi(t)\) on \([0,1]\), stored as \(N_b\) basis coefficients, and each query reads it through a Gaussian density.</li>
+  <li><b>Phase&nbsp;1 (classifier):</b> continuous attention matches softmax within about 1 point (0.860 vs 0.864, ceiling 0.869) and is 6× faster at \(K=2048\). It fails when the number of basis functions equals the length (§6.3).</li>
+  <li><b>Signal pipeline (synthetic seq2seq):</b> three-seed content accuracy 0.940 ± 0.010 on reverse, 1.000 ± 0.000 on stretch and 0.950 ± 0.005 on motif, read from one denoised signal at lengths 16–40. Exact match at the unseen length 40 is low (0.073 ± 0.017 on motif), and the diagnosis puts that loss in the denoiser.</li>
+  <li><b>New, 22 December:</b> the attention now also exists in the exact ∞-former form, with keys (§8). On the GPU rerun it matches the query-only form on stretch and motif, matches it on 2 of 3 reverse seeds, and one reverse seed failed to converge. Query-only stays the default, and neither form changes the length-40 gap.</li>
+  <li><b>Correction:</b> the length-cued runs <i>do</i> train on length 40, because the length head must see every length it predicts. Earlier write-ups said the opposite (§7).</li>
+  <li><b>PIC2:</b> the 21-page progress report is on Overleaf. It is due on 15 January 2027 through MEICapp, with a public presentation of at most 20 minutes before 5 February; the dissertation runs until October 2027 (§14).</li>
+  <li><b>Next:</b> training stability (warmup, gradient clipping, more seeds), the length-40 gap, and real text, starting with a small QQP pilot (§10).</li>
 </ul>
 </div>
 </section>
 
 <!-- ======================================================================= -->
-<h2 id="goal">1. Official thesis goal</h2>
+<h2 id="goal">1. Thesis goal and requirements</h2>
 <blockquote class="official">
 Diffusion models were originally proposed for vision, but have recently been applied to discrete language data. A limitation of discrete diffusion models is that the length of the output sequence needs to be fixed beforehand and the positions of the generated tokens cannot change. This affects the quality of the generated text.<br><br>
 This thesis will develop diffusion models for language by leveraging continuous-time attention. By representing sequences as continuous-time vector-valued signals and using diffusion models to progressively refine those signals, we can transform sequence-to-sequence problems into <b>signal-to-signal diffusion</b> followed by generation of a sequence of arbitrary length. The thesis will contribute both at the theoretical level (a new model architecture) and through refined, validated small- to medium-scale experiments.
@@ -141,11 +158,19 @@ This thesis will develop diffusion models for language by leveraging continuous-
   </div>
   <div class="card">
     <h4><span class="badge done">Phase 3, first version</span> Signal diffusion</h4>
-    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. This is synthetic seq2seq, not language modelling.</p>
+    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. This is synthetic seq2seq, not language modelling yet; text is the work of the second semester (§10).</p>
   </div>
 </div>
 
-<p>The rest of this page first covers the theory that motivates the goal (diffusion + continuous attention), then the proposed architecture, and finally the Phase&nbsp;1 experiments already done.</p>
+<p>The progress report turns this goal into four requirements. They are the yardstick for every experiment on this page.</p>
+<table>
+  <tr><th>Requirement</th><th>Meaning</th><th>Status</th></tr>
+  <tr><td><b>R1</b> Length after denoising</td><td>The diffused state does not depend on the output length; the length is chosen only at readout.</td><td>Met by construction: the denoiser never sees the length.</td></tr>
+  <tr><td><b>R2</b> Unseen lengths</td><td>One denoised signal is readable at lengths not used in training, without a large loss of content.</td><td>Content yes (&gt; 0.90 at length 40); exact match no (0.07–0.08).</td></tr>
+  <tr><td><b>R3</b> Predicted length</td><td>When the length is not given, the model predicts it from the source.</td><td>Works when the source cues the length (accuracy ≈ 1.0). Untested on text.</td></tr>
+  <tr><td><b>R4</b> Competitive quality</td><td>At similar size and budget, competitive with models that fix the length in advance.</td><td>Synthetic: close to the masked canvas. Text: not yet run.</td></tr>
+</table>
+<p>The rest of this page covers the theory (diffusion and continuous attention), the proposed architecture, the experiments done so far, and then the plan: text, evaluation and the PIC2 calendar.</p>
 
 <!-- ======================================================================= -->
 <h2 id="theory-diffusion">2. Theory: diffusion models</h2>
@@ -213,11 +238,22 @@ This is the limitation named in the official thesis description. Continuous-time
 def fit(self, X):   # (Bsz, K, d) -> (Bsz, N_b, d)
     return torch.einsum("nk,bkd->bnd", self.G(X.shape[1], X.device, X.dtype), X)</code></pre>
 
-<h3 id="density">3.2 Gaussian attention densities</h3>
-<p>Discrete attention picks a distribution over \(K\) points. Continuous attention picks a density over \([0,1]\). Softmax is the solution of an entropy-regularised maximisation over \(\Delta^K\); the continuous analogue with differential entropy yields \(p_i(t)\propto\exp f_i(t)\). A quadratic score \(f_i(t)=-(t-\mu_i)^2/(2\sigma_i^2)\) gives a Gaussian:</p>
-\[ \mu_i = \mathrm{sigmoid}(w_\mu^\top q_i + b_\mu)\in(0,1), \qquad \sigma_i^2=\mathrm{softplus}(w_\sigma^\top q_i + b_\sigma) > 0. \]
-<div class="callout"><b>No keys (earlier version).</b> The code now also offers the ∞-former form, in which the query is first compared with keys from the signal (<code>density: keys</code>); see the README section on continuous attention. In the version described here, where a head looks is decided by the query alone. That removes the key projection (continuous model: 373,656 params vs discrete 406,152) and changes the inductive bias: attention becomes "look at this region of the signal", not "compare against every token".</div>
-
+<h3 id="density">3.2 Gaussian attention densities: two forms</h3>
+<p>Discrete attention picks a distribution over \(K\) points. Continuous attention picks a density over \([0,1]\). Softmax is the solution of an entropy-regularised maximisation over \(\Delta^K\); the continuous analogue with differential entropy gives \(p_i(t)\propto\exp f_i(t)\), and a quadratic score \(f_i(t)=-(t-\mu_i)^2/(2\sigma_i^2)\) gives a Gaussian \(\mathcal N(t;\mu_i,\sigma_i^2)\). The question is <b>what \(\mu_i\) and \(\sigma_i^2\) are computed from</b>. The code now supports both answers.</p>
+<div class="grid2">
+<div class="card">
+<h4>Query only <span class="badge done">default</span></h4>
+\[ \mu_i = \mathrm{sigmoid}(w_\mu^\top q_i + b_\mu), \qquad \sigma_i^2=\mathrm{softplus}(w_\sigma^\top q_i + b_\sigma). \]
+<p>Where a head looks depends only on the querying token, never on what the rest of the signal contains: "look at this region", not "find this content". It has no key projection, so it is smaller (373,656 vs 406,152 parameters in the classifier). This is close to the <b>text classifier of Martins et al. (2020)</b>, which maps one document vector straight to \((\mu,\sigma^2)\). Every result reported so far uses this form. Config: <code>density: query</code>.</p>
+</div>
+<div class="card">
+<h4>Keys, as in the ∞-former <span class="badge next">new</span></h4>
+\[ s_i = \frac{K_h\,q_i}{\sqrt{d_h}}\in\mathbb R^{N_b},\quad K_h = B\,W^K_h, \]
+\[ \mu_i = \mathrm{sigmoid}(w_\mu^\top s_i + b_\mu), \qquad \sigma_i^2=\mathrm{softplus}(w_\sigma^\top s_i + b_\sigma). \]
+<p>The query is first compared with <b>keys computed from the signal's coefficients</b>, one score per basis function, and the density is an affine function of those scores. The attended position now depends on content. This is Eqs.&nbsp;8–10 of the ∞-former (Martins, Marinho &amp; Martins, 2022). Config: <code>density: keys</code>.</p>
+</div>
+</div>
+<div class="callout"><b>Why this matters.</b> The thesis cites the ∞-former as its backbone, but the code used the simpler query-only form. Neither is wrong, but the report must say which one is used. Section&nbsp;8 measures whether the difference matters.</div>
 <h3 id="closedform">3.3 The closed-form read-out</h3>
 <p>The context vector is the expected value of the signal under the density:</p>
 \[ z_i = \mathbb E_{p_i}[\bar X(t)] = B^\top\,\mathbb E_{p_i}[\psi(t)]. \]
@@ -226,12 +262,16 @@ def fit(self, X):   # (Bsz, K, d) -> (Bsz, N_b, d)
 <p>Attention reduces to \(N_b\) scalar weights per query and one matrix product with \(B\). No numerical integral. The test <code>test_expected_psi_closed_form_matches_numerical_integration</code> checks this against brute-force integration.</p>
 
 <p class="file">model/attn_continuous.py — ContinuousSelfAttention.forward</p>
-<pre><code class="language-python">Bcoef = self.basis.fit(self.v(x[:, n_prefix:]))        # values -> basis coefficients  (Bsz, N_b, d)
-Vh = Bcoef.view(Bsz, -1, H, dh).transpose(1, 2)         # split heads                  (Bsz, H, N_b, dh)
-q = self.q(x).view(Bsz, T, H, dh).transpose(1, 2)
-mu, var = self.density_params(q)                        # sigmoid / softplus           (Bsz, H, T)
-w = self.basis.expected_psi(mu, var)                    # N(mu; c_j, var + s^2)        (Bsz, H, T, N_b)
-z = w @ Vh                                              # read-out                     (Bsz, H, T, dh)</code></pre>
+<pre><code class="language-python">states = x[:, n_prefix:]                                     # prefix tokens query but are not in the signal
+k_coef = self.basis.fit(self.k(states)) if self.density == "keys" else None
+v_coef = self.basis.fit(self.v(states))                      # values -> coefficients     (Bsz, N_b, d)
+
+q = self._heads(self.q(x))                                   # (Bsz, H, T, dh)
+if self.density == "keys":                                   # infinity-former: compare with keys first
+    q = q @ self._heads(k_coef).transpose(-1, -2) / math.sqrt(dh)   # (Bsz, H, T, N_b)
+mu, var = self.density_params(q)                             # sigmoid / softplus         (Bsz, H, T)
+w = self.basis.expected_psi(mu, var)                         # N(mu; c_j, var + s^2)      (Bsz, H, T, N_b)
+z = w @ self._heads(v_coef)                                  # read-out                   (Bsz, H, T, dh)</code></pre>
 
 <div class="callout warn"><b>Approximation to keep in mind.</b> The closed form integrates over \(\mathbb R\), not \([0,1]\). Densities near the edges leak mass outside the interval. Several learned heads sit at \(\mu\approx 0.03\) or \(0.95\) (§6.2).</div>
 
@@ -273,7 +313,7 @@ z = w @ Vh                                              # read-out              
 <h4>What still has to be designed</h4>
 <ul>
   <li><b>What to diffuse:</b> the coefficient matrix \(B\), the evaluated signal on a fine grid, or a latent of a further encoder.</li>
-  <li><b>How to condition:</b> cross-attend from the noisy target signal into a frozen source signal with continuous attention.</li>
+  <li><b>How to condition:</b> cross-attend from the noisy target signal into the source signal. <i>Implemented with softmax attention over the \(N_b\) coefficient positions; a continuous-attention denoiser also exists now (<code>denoiser_attention: continuous</code>) but did not help (§8.3).</i></li>
   <li><b>How to decode tokens:</b> a local classifier \(p(x\mid \bar X(t))\), a CTC / alignment head, or iterative refinement on the decoded lattice.</li>
   <li><b>Theory:</b> consistency of the encode→diffuse→decode maps; whether the Gaussian-basis compression is information-preserving enough for generation.</li>
 </ul>
@@ -285,7 +325,7 @@ z = w @ Vh                                              # read-out              
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="phase1">5. Phase 1 so far: validating continuous attention</h2>
+<h2 id="phase1">5. Phase 1: validating continuous attention in a classifier</h2>
 <p>Phase&nbsp;1 asks a narrow question: can continuous attention replace softmax in a Transformer classifier without losing accuracy, and is it cheaper at long lengths? The only module that changes between the two models is the attention block.</p>
 
 <div class="pipeline">
@@ -446,7 +486,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </ul>
 
 <!-- ======================================================================= -->
-<h2 id="pipeline">7. Signal pipeline, now implemented</h2>
+<h2 id="pipeline">7. Signal pipeline and results</h2>
 <p>The readout exists because the output we need is still a token sequence. Diffusion runs on the signal so the latent is not a row of \(K\) slots. Decoding is how that latent becomes tokens. Choosing \(K'\) after denoising is how the length stays free.</p>
 <p>Three synthetic tasks define content as a function of \(t\in[0,1]\). <b>Stretch</b> is a ramp of token ids. <b>Motif</b> paints a few labelled events onto the grid. <b>Reverse</b> mirrors those event times, so copying the source in time order fails. Training lengths are 16, 24 and 32. Evaluation denoises once and reads the same signal at 16, 24, 32 and 40.</p>
 <figure>
@@ -475,21 +515,152 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td>motif</td><td class="num">32</td><td class="num">0.962 ± 0.002</td><td class="num">0.494 ± 0.080</td><td class="num">0.947 ± 0.008</td><td class="num">0.467 ± 0.018</td><td class="num">0.883 ± 0.146</td><td class="num">0.469 ± 0.312</td><td class="num">0.928 ± 0.091</td><td class="num">0.469 ± 0.312</td></tr>
   <tr><td>motif</td><td class="num">40</td><td class="num">0.920 ± 0.008</td><td class="num">0.073 ± 0.017</td><td class="num">0.915 ± 0.003</td><td class="num">0.046 ± 0.003</td><td class="num">0.109 ± 0.030</td><td class="num">0.000 ± 0.000</td><td class="num">0.233 ± 0.034</td><td class="num">0.000 ± 0.000</td></tr>
 </table>
+<div class="callout warn"><b>How to read the history below.</b> Paragraphs and items marked <b>†</b> contain diagnostic numbers that the project handoff lists as <i>unverified</i>: they appeared in earlier write-ups, but no result file for them was found. They explain how the work evolved; do not quote them in the report or the presentation. Everything unmarked is backed by a result file.</div>
 <p>The earlier comparison, before the reverse fix, had signal content accuracy 0.398 ± 0.413 on reverse, 0.959 ± 0.027 on stretch and 0.903 ± 0.041 on motif. Those baseline columns are not the current measurement.</p>
-<p>The reverse failure was not the codec pretraining. Seeds 0, 1 and 2 all reconstructed the target at content accuracy about 1.000 before diffusion. After diffusion, that reconstruction content fell to 0.126, 0.023 and 0.002, and the coefficient standard deviation rose from about 0.53 to 0.661, 0.884 and 0.875. Seed 0 still followed a swapped source, content 0.896. Seeds 1 and 2 still changed with the source, but content stayed near 0.16. A reconstruction loss during diffusion then gave reverse content accuracy 0.912, 0.931, 0.904, 0.924 and 0.915 on seeds 0 through 4, mean 0.917 ± 0.010. The same loss left stretch content at 0.952 ± 0.014 and motif content at 0.900 ± 0.017. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</p>
-<p>On the original motif seed 0 model, the codec could recover event content and still failed exact reconstruction: oracle exact match at length 40 was 0.002. A reconstruction-only codec with the same 16 bases reached 0.885. After the reconstruction loss, oracle exact match was 0.830 and sample exact match was 0.024. Event centers at length 40 were off by 0.0116 on average, against a grid step of 0.025, with no labelled event missing. Training motif at length 40, seeds 0, 1 and 2, changed exact match from 0.737, 0.408, 0.242 and 0.028 to 0.650 ± 0.031, 0.385 ± 0.040, 0.307 ± 0.051 and 0.102 ± 0.023 at lengths 16, 24, 32 and 40. Length 40 was then a training length.</p>
+<p><b>†</b> The reverse failure was not the codec pretraining. Seeds 0, 1 and 2 all reconstructed the target at content accuracy about 1.000 before diffusion. After diffusion, that reconstruction content fell to 0.126, 0.023 and 0.002, and the coefficient standard deviation rose from about 0.53 to 0.661, 0.884 and 0.875. Seed 0 still followed a swapped source, content 0.896. Seeds 1 and 2 still changed with the source, but content stayed near 0.16. A reconstruction loss during diffusion then gave reverse content accuracy 0.912, 0.931, 0.904, 0.924 and 0.915 on seeds 0 through 4, mean 0.917 ± 0.010. The same loss left stretch content at 0.952 ± 0.014 and motif content at 0.900 ± 0.017. Stretch exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</p>
+<p><b>†</b> On the original motif seed 0 model, the codec could recover event content and still failed exact reconstruction: oracle exact match at length 40 was 0.002. A reconstruction-only codec with the same 16 bases reached 0.885. After the reconstruction loss, oracle exact match was 0.830 and sample exact match was 0.024. Event centers at length 40 were off by 0.0116 on average, against a grid step of 0.025, with no labelled event missing. Training motif at length 40, seeds 0, 1 and 2, changed exact match from 0.737, 0.408, 0.242 and 0.028 to 0.650 ± 0.031, 0.385 ± 0.040, 0.307 ± 0.051 and 0.102 ± 0.023 at lengths 16, 24, 32 and 40. Length 40 was then a training length.</p>
 <p>A later diagnostic, 256 examples and generator seed 11, located the remaining sampling gap on that reconstruction checkpoint. Decoding the true length-40 signal gave exact match 0.812 and event-center error 0.0004. One denoiser pass from lightly noised true coefficients already gave exact match 0.129 and center error 0.0114. The first sampling step was already at exact match 0.031, and the final sample was at 0.016 with center error 0.0159. The same pass at length 16 stayed at exact match 0.996. Encoding the target at length 32 and decoding it at length 40 gave exact match 0.105. Eight of the 40 length-40 times lie on a training grid. The shift is already in the denoiser's clean-coefficient prediction.</p>
 <p>With length 40 still unseen, reconstruction loss plus auxiliary readout at lengths 48 and 64 changed motif exact match from 0.737 ± 0.051, 0.408 ± 0.055, 0.242 ± 0.015 and 0.028 ± 0.007 to 0.780 ± 0.033, 0.472 ± 0.048, 0.494 ± 0.080 and 0.073 ± 0.017 at lengths 16, 24, 32 and 40. Content accuracy at those lengths was 0.975 ± 0.004, 0.942 ± 0.012, 0.962 ± 0.002 and 0.920 ± 0.008. Reverse content accuracy moved from 0.916 ± 0.014 to 0.940 ± 0.010, and reverse exact match from 0.293 ± 0.014 to 0.451 ± 0.027. Stretch with auxiliary readout reached exact match 1.000 ± 0.000.</p>
-<p>When the first event label names the length, the length head was retrained with the current signal setup. Length accuracy was 0.999 ± 0.002 on reverse and 1.000 ± 0.000 on motif. Given-length content was 0.893 ± 0.048 on reverse and 0.934 ± 0.017 on motif. Predicted-length content was 0.892 ± 0.049 and 0.933 ± 0.017. Reverse given-length content was 0.945, 0.851 and 0.882. The earlier length-head numbers, from before the reverse fix, were length accuracy 0.998 ± 0.002 and 0.988 ± 0.011, and reverse given-length content 0.734 ± 0.137.</p>
+<p>When the first event label names the length, the length head was retrained with the current signal setup. <b>Correction:</b> these are not unseen-length runs. To teach the head every length it must predict, <code>train_diffusion</code> draws target lengths from <code>eval_lengths</code>, so the codec, the denoiser and the head all train on length 40. Even so, exact match at length 40 with the length given is only 0.043 ± 0.024 on reverse and 0.075 ± 0.004 on motif, which supports the diagnosis that seeing the length is not enough. Length accuracy was 0.999 ± 0.002 on reverse and 1.000 ± 0.000 on motif. Given-length content was 0.893 ± 0.048 on reverse and 0.934 ± 0.017 on motif. Predicted-length content was 0.892 ± 0.049 and 0.933 ± 0.017. Reverse given-length content was 0.945, 0.851 and 0.882. The earlier length-head numbers, from before the reverse fix, were length accuracy 0.998 ± 0.002 and 0.988 ± 0.011, and reverse given-length content 0.734 ± 0.137.</p>
 <p>Exact match is much lower than content accuracy. On the current motif rerun, mean errors per sequence rose from 0.297 ± 0.046 at length 16 to 2.167 ± 0.149 at length 40, and 0.983 ± 0.007 of the length-40 errors sat on an event boundary. Exact match at length 40 was 0.073 ± 0.017. Weighting boundary tokens in the loss, on the earlier motif seed 0, lowered content accuracy from 0.927 to 0.891 and exact match from 0.360 to 0.337.</p>
 <p>The index free-generation gap was a missing length input. Token \(i\) sits at time \(i/K\), and the old decoder was stopped after \(K\) steps without receiving \(K\). On seed 0 before that input, teacher-forced content was 0.777 on reverse, 0.908 on stretch and 0.753 on motif, and free generation was 0.364, 0.461 and 0.345. The first 16 generated tokens were the same for every requested length. The decoder now receives the requested length. The tables above are the three-seed measurement after that change. Length 40 remains weak: index exact match is 0.000 ± 0.000, and teacher-forced content at length 40 was 0.254 ± 0.091 on reverse, 0.661 ± 0.048 on stretch and 0.233 ± 0.034 on motif. Decoder positions 32 through 39 were not trained.</p>
 <div class="callout warn">
-<b>What failed.</b> Predicting noise and dividing by \(\sqrt{\bar\alpha_t}\) made the sampled coefficients explode. Predicting clean coefficients without a token loss predicted mostly background. In the three-seed check, reverse training succeeded on seed 0 and failed on seeds 1 and 2. Freezing the codec on reverse seed 1 raised content accuracy from 0.169 to 0.597, which is still short of seed 0. Neighbour smoothing after readout also failed: on a motif seed-0 check it cut length-16 exact match from 0.998 to 0.188.
+<b>What failed.</b> Predicting noise and dividing by \(\sqrt{\bar\alpha_t}\) made the sampled coefficients explode. Predicting clean coefficients without a token loss predicted mostly background. In the three-seed check, reverse training succeeded on seed 0 and failed on seeds 1 and 2. Freezing the codec on reverse seed 1 raised content accuracy from 0.169 to 0.597, which is still short of seed 0. <b>†</b> Neighbour smoothing after readout also failed: on a motif seed-0 check it cut length-16 exact match from 0.998 to 0.188.
 </div>
 <p>Run it with <code>python experiments/run_signal_seeds.py --seeds 0 1 2 --length</code>, then <code>python experiments/diagnose_index.py</code> and <code>python experiments/plot_signal.py</code>.</p>
 
 <!-- ======================================================================= -->
-<h2 id="ideas">8. New ideas</h2>
+<h2 id="keys">8. Continuous attention: query only, or keys as in the ∞-former?</h2>
+<p>On 22 December the code was compared with the papers. The codec's attention computed each density from the query alone (§3.2, left), while the ∞-former, which the thesis cites as its backbone, compares the query with keys from the signal first (§3.2, right). The question was whether to follow the paper exactly, and the answer was decided by measurement.</p>
+
+<h3 id="keys-impl">8.1 What was implemented</h3>
+<table>
+  <tr><th>Option</th><th>Values</th><th>What it does</th></tr>
+  <tr><td><code>density</code> (classifier) / <code>codec_density</code> (pipeline)</td><td><code>query</code> (default), <code>keys</code>, <code>none</code></td><td>How \((\mu,\sigma^2)\) are computed. <code>none</code> removes the attention and keeps the MLP, as an ablation.</td></tr>
+  <tr><td><code>denoiser_attention</code></td><td><code>discrete</code> (default), <code>continuous</code></td><td>Replaces softmax self- and cross-attention in the denoiser with continuous attention over coefficient signals (<code>ContinuousCoeffAttention</code>), using keys.</td></tr>
+</table>
+<p>The default stays <code>query</code>, so every earlier config reproduces the reported runs. New tests check that the <code>keys</code> path equals the ∞-former formula written out by hand, that only <code>keys</code> lets the attended position move when the content changes, and that gradients flow; 41 tests pass.</p>
+<p><b>Parts of the ∞-former deliberately not implemented:</b> the convolutional smoothing before the fit, the KL penalty on \(\sigma^2\), the unbounded memory and the sticky memories. They exist to handle long streams of text that keep growing; here each sequence is short and is encoded whole. Truncating the densities to \([0,1]\) is also still open (§6.2).</p>
+
+<h3 id="keys-lookup">8.2 A test that needs content: lookup</h3>
+<p><code>experiments/content_lookup.py</code> isolates the difference. Four events with random names and values sit at random times; a prefix token names one of them, and a single attention layer must return that event's value. The position of the answer changes in every example, so the head has to <i>search the signal by content</i>. Chance is 0.2. Three seeds, 3000 steps, trained at length 32.</p>
+<table>
+  <tr><th>Attention</th><th>Heads</th><th>Accuracy, length 32</th><th>Accuracy, length 64 (unseen)</th></tr>
+  <tr><td class="disc">softmax</td><td class="num">1</td><td class="num">1.000 ± 0.000</td><td class="num">1.000 ± 0.000</td></tr>
+  <tr><td class="cont">continuous, query only</td><td class="num">1</td><td class="num">0.735 ± 0.079</td><td class="num">0.639 ± 0.025</td></tr>
+  <tr><td class="diff">continuous, keys</td><td class="num">1</td><td class="num">0.865 ± 0.175</td><td class="num">0.710 ± 0.158</td></tr>
+  <tr><td class="disc">softmax</td><td class="num">4</td><td class="num">1.000 ± 0.000</td><td class="num">1.000 ± 0.000</td></tr>
+  <tr><td class="cont">continuous, query only</td><td class="num">4</td><td class="num">0.922 ± 0.025</td><td class="num">0.791 ± 0.034</td></tr>
+  <tr><td class="diff">continuous, keys</td><td class="num">4</td><td class="num">0.994 ± 0.004</td><td class="num">0.791 ± 0.015</td></tr>
+</table>
+<p>Keys help where they should: a content search at the training length. With four heads the query-only form has a workaround, since each head can watch a fixed region and the MLP picks the right event, so the gap narrows. Neither continuous form matches softmax, and neither transfers to length 64: one unimodal Gaussian per head is still a blunter search tool than a softmax over positions.</p>
+
+<h3 id="keys-pipeline">8.3 In the pipeline</h3>
+<figure>
+  <img src="img/keys_vs_query.png" alt="keys vs query">
+  <figcaption><b>Figure 17.</b> Left and middle: exact match of the GPU runs (RTX 5060), query-only codec against the ∞-former codec, with each dot one seed. Right: the content-lookup test of §8.2, with light bars for one head and dark bars for four heads.</figcaption>
+</figure>
+<p><b>GPU rerun</b> (<code>runs/signal_{task}_s{seed}_keys_gpu</code>): the same protocol as the main comparison, with keys in the codec and the ordinary denoiser.</p>
+<table>
+  <tr><th>Task</th><th>Density</th><th>Content</th><th>Exact</th><th>Exact, length 40</th><th>Exact by seed</th></tr>
+  <tr><td>reverse</td><td class="cont">query</td><td class="num">0.940 ± 0.010</td><td class="num">0.451 ± 0.027</td><td class="num">0.080 ± 0.021</td><td class="num">0.481, 0.444, 0.429</td></tr>
+  <tr><td>reverse</td><td class="diff">keys</td><td class="num">0.803 ± 0.222</td><td class="num">0.294 ± 0.244</td><td class="num">0.046 ± 0.041</td><td class="num"><b>0.012</b>, 0.432, 0.438</td></tr>
+  <tr><td>stretch</td><td class="cont">query</td><td class="num">1.000 ± 0.000</td><td class="num">1.000 ± 0.000</td><td class="num">0.999 ± 0.001</td><td class="num">1.000, 1.000, 1.000</td></tr>
+  <tr><td>stretch</td><td class="diff">keys</td><td class="num">1.000 ± 0.000</td><td class="num">1.000 ± 0.000</td><td class="num">1.000 ± 0.000</td><td class="num">1.000, 1.000, 1.000</td></tr>
+  <tr><td>motif</td><td class="cont">query</td><td class="num">0.950 ± 0.005</td><td class="num">0.455 ± 0.043</td><td class="num">0.073 ± 0.017</td><td class="num">0.491, 0.466, 0.407</td></tr>
+  <tr><td>motif</td><td class="diff">keys</td><td class="num">0.948 ± 0.008</td><td class="num">0.469 ± 0.022</td><td class="num">0.077 ± 0.007</td><td class="num">0.494, 0.462, 0.451</td></tr>
+</table>
+<p>Reverse seed 0 with keys <b>did not converge</b>: final training loss 2.30, against 0.32 and 0.38 for the other two seeds, and content accuracy 0.547. The same seed and configuration on CPU, where the diffusion noise differs, trained normally (content 0.943). That points to <b>unstable optimisation</b> rather than a limit of the architecture: the signal model uses a constant learning rate with no warmup and no gradient clipping, while the Phase&nbsp;1 classifier uses both. Over all runs it is one failure in six with keys and none in six without, which is too few to say whether keys make failures more likely.</p>
+<details>
+<summary>CPU ablation with four variants, including no attention and a continuous denoiser (click)</summary>
+<p><code>experiments/attention_ablation.py</code>, seeds 0–2, baselines skipped. These runs are on CPU, so compare rows only with each other, not with the GPU tables.</p>
+<table>
+  <tr><th>Task</th><th>Codec</th><th>Denoiser</th><th>Content</th><th>Exact</th><th>Exact, length 40</th></tr>
+  <tr><td>motif</td><td>query</td><td>softmax</td><td class="num">0.933 ± 0.013</td><td class="num">0.422 ± 0.078</td><td class="num">0.065 ± 0.025</td></tr>
+  <tr><td>motif</td><td>keys</td><td>softmax</td><td class="num">0.948 ± 0.008</td><td class="num">0.468 ± 0.014</td><td class="num">0.076 ± 0.013</td></tr>
+  <tr><td>motif</td><td>none</td><td>softmax</td><td class="num">0.935 ± 0.021</td><td class="num">0.427 ± 0.037</td><td class="num">0.064 ± 0.009</td></tr>
+  <tr><td>motif</td><td>keys</td><td>continuous</td><td class="num">0.937 ± 0.006</td><td class="num">0.471 ± 0.022</td><td class="num">0.078 ± 0.010</td></tr>
+  <tr><td>reverse</td><td>query</td><td>softmax</td><td class="num">0.934 ± 0.014</td><td class="num">0.446 ± 0.029</td><td class="num">0.082 ± 0.013</td></tr>
+  <tr><td>reverse</td><td>keys</td><td>softmax</td><td class="num">0.933 ± 0.021</td><td class="num">0.437 ± 0.019</td><td class="num">0.074 ± 0.008</td></tr>
+  <tr><td>reverse</td><td>none</td><td>softmax</td><td class="num">0.923 ± 0.014</td><td class="num">0.367 ± 0.048</td><td class="num">0.054 ± 0.003</td></tr>
+  <tr><td>reverse</td><td>keys</td><td>continuous</td><td class="num">0.939 ± 0.014</td><td class="num">0.385 ± 0.026</td><td class="num">0.063 ± 0.006</td></tr>
+</table>
+<p>Two extra findings. On reverse, removing the codec attention lowers exact match from 0.446 to 0.367, so the attention does real work there. A continuous-attention denoiser did not help, and it lowered reverse exact match to 0.385.</p>
+</details>
+
+<h3 id="keys-verdict">8.4 Verdict</h3>
+<div class="callout good">
+<ul style="margin:0">
+  <li><b>Keep query-only as the default.</b> When training works, keys score the same, and query-only is simpler and smaller.</li>
+  <li><b>The attention form is not the bottleneck.</b> No variant moves exact match at length 40; the diagnosis (§7) places that loss in the denoiser's clean-coefficient prediction.</li>
+  <li><b>Revisit on text.</b> The synthetic tasks give keys little to do; in text, where the relevant position depends on content, keys may matter more.</li>
+  <li><b>Say it openly.</b> The report (Sections 4.3 and 5.7) states which form is used and shows the per-seed table, including the failed seed. André Martins co-wrote both papers, so ask him directly which form he prefers.</li>
+</ul>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="related">9. Related work: where this thesis sits</h2>
+<p>Every ingredient is published. What is not published is choosing the length <i>after</i> a continuous state has been denoised. The table is the one in the report (Section 3.6).</p>
+<table>
+  <tr><th>Approach</th><th>What is generated</th><th>When the output length is fixed</th><th>How a token's position is set</th></tr>
+  <tr><td>Masked diffusion: MDLM, LLaDA, SEDD</td><td>Tokens on a canvas</td><td>In advance, or by an end token within a maximum</td><td>Index</td></tr>
+  <tr><td>Mask-Predict</td><td>Tokens on a canvas</td><td>Predicted before decoding</td><td>Index</td></tr>
+  <tr><td>Block diffusion</td><td>Blocks of tokens</td><td>Grows block by block</td><td>Index within a block</td></tr>
+  <tr><td>Diffusion-LM, DiffuSeq</td><td>One embedding per position</td><td>Padding within a maximum (128 in DiffuSeq)</td><td>Index</td></tr>
+  <tr><td>LD4LG</td><td>Latent of fixed length</td><td>Chosen by an autoregressive decoder</td><td>Decoder step</td></tr>
+  <tr><td>Edit models: Levenshtein Transformer, DiffusER, Edit Flows</td><td>Token strings</td><td>Changed by insertions and deletions</td><td>Index after edits</td></tr>
+  <tr><td>Function-space diffusion (Lim et al.)</td><td>Functions (scientific data)</td><td>Not about text</td><td>Continuous coordinate</td></tr>
+  <tr><td>Perceiver IO</td><td>Not generative: a fixed latent queried by output queries</td><td>Set by the number of queries</td><td>Query</td></tr>
+  <tr style="background:#eaf7ef"><td><b>This thesis</b></td><td>Basis coefficients of a signal</td><td><b>After denoising</b></td><td>Time \(t_i=i/K'\)</td></tr>
+</table>
+<div class="grid2">
+<div class="card"><h4>Closest neighbours</h4>
+<p><b>LD4LG</b> also diffuses something continuous and then emits tokens, but its latent is a short grid and an autoregressive decoder decides the length. <b>Mask-Predict</b> predicts the length from the source, like our length head, but fixes it before generating. <b>Perceiver IO</b> has the same "fixed latent, query it as many times as needed" structure as our readout, but is not generative.</p></div>
+<div class="card"><h4>Honest weakness</h4>
+<p>These models work on real text, often at scale; ours has only been tested on synthetic tasks. Its main untested assumption is that a token's position can be a time \(t_i=i/K\) that scales with sentence length. In text, inserting one word shifts the time of every later token (§10).</p></div>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="text">10. From synthetic tasks to text</h2>
+<p>The synthetic tasks were built so that content <i>is</i> a function of time. Text is not, so three things change.</p>
+<div class="grid3">
+<div class="card"><h4>No natural time</h4><p>In "the cat sat" → "the black cat sat", every token after the insertion moves in time. A model reading at \(t_i=i/K\) must learn that shift, while an index model only moves the tail. This is the main risk to the thesis.</p></div>
+<div class="card"><h4>Bigger basis</h4><p>Synthetic content is smooth, so 16 basis functions suffice. Neighbouring subwords are unrelated, so \(N_b\) must grow with the maximum length, which reduces the compression. Phase&nbsp;1 shows the fit breaks when \(N_b=K\) (§6.3), and a sharper basis made samples worse (§7).</p></div>
+<div class="card"><h4>No length cue</h4><p>The synthetic length head reads an explicit cue. Text has none, so the head must predict a length from meaning, over length buckets or by regression, and its error must be measured.</p></div>
+</div>
+<h3>Plan: a staged QQP pilot</h3>
+<p>QQP (Quora question pairs, paraphrase) is a candidate because DiffuSeq was evaluated on it, which gives a published diffusion reference. It is a pilot, not a dependency of the PIC2 report: if it is not solid by about 10 January, the report goes without it.</p>
+<ol>
+  <li><b>Can the signal hold text? (1–2 days).</b> Train only the codec to reconstruct QQP questions of at most 32 subwords, with \(N_b\in\{16,32,48,64\}\). Measure reconstruction at the original length and at another length. This is the go/no-go step: if the codec cannot reconstruct text, diffusion cannot help.</li>
+  <li><b>Paraphrase generation (4–6 days, only if stage 1 passes).</b> Run the full pipeline, first with the gold length and then with the length head, against an autoregressive transformer and a masked canvas of similar size. Score with BLEU, ROUGE-L and length error.</li>
+  <li><b>Write-up (1 day).</b> Add a "Pilot on text" subsection to Section 5 and update the risks.</li>
+</ol>
+<p>Before the text runs, add learning-rate warmup and gradient clipping to <code>train_signal.py</code>, given the failed seed in §8.3.</p>
+
+<!-- ======================================================================= -->
+<h2 id="evalplan">11. How the thesis will be evaluated</h2>
+<p>This is the "evaluation methodology" that PIC2 asks for (report Section 5.1). Five research questions follow from the requirements in §1:</p>
+<table>
+  <tr><th></th><th>Question</th><th>How it is answered</th></tr>
+  <tr><td><b>RQ1</b></td><td>Can one denoised signal be read at several lengths, including unseen ones, without losing content? (R1, R2)</td><td>Content accuracy and exact match per length, with one length held out of training.</td></tr>
+  <tr><td><b>RQ2</b></td><td>When exact match is lost, is it the codec, the denoiser or the sampler?</td><td>The sampling diagnostic: oracle readout, one denoising step, full chain (§7).</td></tr>
+  <tr><td><b>RQ3</b></td><td>Can the model predict the length when it is not given? (R3)</td><td>Length accuracy (synthetic) and absolute length error (text).</td></tr>
+  <tr><td><b>RQ4</b></td><td>On text, is it competitive with models that fix the length in advance? (R4)</td><td>BLEU and ROUGE-L, as in DiffuSeq, plus length error, at matched size and steps.</td></tr>
+  <tr><td><b>RQ5</b></td><td>Does the form of the continuous attention matter?</td><td>Query-only vs keys, as in §8, repeated on text.</td></tr>
+</table>
+<div class="grid2">
+<div class="card"><h4>Baselines</h4><ul>
+  <li>Synthetic: a masked canvas at each length, and an index encoder-decoder given the length.</li>
+  <li>Text: also an autoregressive transformer and a DiffuSeq-type embedding diffusion.</li>
+  <li>Planned: a block-diffusion baseline that grows the sequence.</li></ul></div>
+<div class="card"><h4>Protocol fixes already decided</h4><ul>
+  <li>At least <b>five seeds</b> for headline numbers, reporting each seed (three hid a collapse rate we cannot estimate).</li>
+  <li><b>Matched budgets</b>: the masked canvas currently trains for fewer steps (600–800 vs 3000–4000).</li>
+  <li>Keep the <b>unseen-length</b> protocol separate from runs where every length is seen, such as the length-cued tasks.</li></ul></div>
+</div>
+
+<!-- ======================================================================= -->
+<h2 id="ideas">12. Ideas: done, tried, proposed</h2>
 <div class="grid2">
 <div class="card">
 <h4>Implemented</h4>
@@ -504,6 +675,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>A reconstruction loss during reverse diffusion. Five seeds reached content accuracy 0.917 ± 0.010.</li>
   <li>Auxiliary readout at lengths 48 and 64, together with the reconstruction loss. Length 40 stayed unseen. Motif length-40 exact match was 0.073 ± 0.017.</li>
   <li>A length embedding on the index decoder. Free generation on the training lengths is close to teacher forcing. Length 40, still unseen, stays at exact match 0.000 ± 0.000.</li>
+  <li><b>New:</b> the ∞-former form of continuous attention with keys (<code>density: keys</code>), a codec without attention for ablation, and a continuous-attention denoiser (§8).</li>
+  <li><b>New:</b> a content-lookup test that separates query-only from key-based attention (§8.2).</li>
 </ul>
 </div>
 <div class="card">
@@ -513,7 +686,9 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>Neighbour smoothing after readout. It removed short events.</li>
   <li>Freezing the codec on reverse seed 1. Content accuracy rose from 0.169 to 0.597, not to the seed-0 level.</li>
   <li>Reconstruction loss on stretch. Exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</li>
-  <li>32 basis functions on motif seed 0. Length-40 oracle exact match was 0.996, and sample exact match was 0.012.</li>
+  <li>32 basis functions on motif seed 0. Sample exact match at length 40 was 0.012 (<b>†</b> the oracle figure of 0.996 is unverified).</li>
+  <li><b>New:</b> keys in the codec as the default. Equal on stretch and motif, one reverse seed failed (§8.3). Kept as an option.</li>
+  <li><b>New:</b> a continuous-attention denoiser. Equal on motif, worse on reverse (exact 0.385 vs 0.437).</li>
   <li>6000 diffusion steps, and an event-center loss. Length-40 exact match was 0.022 and 0.031.</li>
   <li>Training motif at length 40. Length-40 exact match rose to 0.102 ± 0.023, and length-16 exact match fell to 0.650 ± 0.031.</li>
   <li>Auxiliary readout alone, on motif seed 0. Length-40 exact match was 0.072, and oracle exact match on the diagnostic fell to 0.000.</li>
@@ -523,8 +698,9 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <div class="card">
 <h4>Proposed, not implemented</h4>
 <ul>
+  <li>Learning-rate warmup and gradient clipping for the signal model, tested on reverse with at least five seeds (§8.3).</li>
   <li>Mixture or truncated-parabola attention, so one head can mark several events.</li>
-  <li>The same readout on real subword sequences: train on a small corpus, decode at the gold length and at a predicted length, and compare token accuracy, exact match and length error with a masked canvas and an autoregressive baseline.</li>
+  <li>The staged QQP pilot on real text (§10).</li>
   <li>A block-diffusion baseline that grows length by appending a fixed canvas.</li>
   <li>Event-time error, so a correctly recovered event is not judged only by token index.</li>
   <li>A readout that predicts event edges, aimed at the exact-match gap.</li>
@@ -533,55 +709,106 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="next">9. Still open</h2>
+<h2 id="next">13. Status and what is open</h2>
 <figure>
-  <img src="img/roadmap.png" alt="roadmap again" style="max-width:900px">
+  <img src="img/roadmap.png" alt="roadmap" style="max-width:900px">
+  <figcaption><b>Figure 18.</b> The original plan. Phases 1–3 now each have a first, synthetic version; the cards below give the real status.</figcaption>
 </figure>
-
-<div class="grid2">
+<div class="grid3">
 <div class="card">
-<h4><span class="badge done">Phase 1</span> Finish / harden</h4>
+<h4><span class="badge done">Done</span></h4>
 <ul>
-  <li>3+ seeds; report means ± SE.</li>
-  <li><code>sweep_K.py --constant_ceiling 0.9</code>.</li>
-  <li>Confirm the \(K=N_b\) short-length failure (retry with \(N_b=16\)).</li>
-  <li>Truncated-Gaussian read-out at the edges.</li>
+  <li>Phase 1 classifier study, one seed.</li>
+  <li>Codec, coefficient diffusion, readout at any length.</li>
+  <li>Three-seed comparison with two baselines.</li>
+  <li>Reverse stability via the reconstruction loss.</li>
+  <li>Length head on length-cued tasks.</li>
+  <li>Diagnosis of the length-40 gap.</li>
+  <li>Query-only vs ∞-former keys, on CPU and GPU.</li>
+  <li>21-page PIC2 report on Overleaf.</li>
 </ul>
 </div>
 <div class="card">
-<h4><span class="badge next">Phase 2</span> Encode / decode</h4>
+<h4><span class="badge next">Before the PIC2 discussion</span></h4>
 <ul>
-  <li>Sequence → \(B\) / \(\bar X(t)\) → sequence reconstruction loss.</li>
-  <li>Decode at \(K'\neq K\). Synthetic exact match is measured. Motif length-40 exact match is 0.073 ± 0.017 with length 40 unseen. The index baseline reaches exact match 0.000 ± 0.000 at that unseen length.</li>
-  <li>Decide the token head: local softmax, CTC-style, or iterative decode.</li>
+  <li>Read and own the report; submit via MEICapp by 15 January.</li>
+  <li>Optional: QQP pilot, stage 1 (§10).</li>
+  <li>Prepare the 20-minute talk and the questions in §14.4.</li>
+  <li>Training stability: warmup and clipping, five seeds.</li>
 </ul>
 </div>
 <div class="card">
-<h4><span class="badge goal">Phase 3</span> Signal-to-signal diffusion</h4>
+<h4><span class="badge goal">Dissertation, to October</span></h4>
 <ul>
-  <li>DDPM / score matching on \(B\) (or on a fine grid of \(\bar X\)).</li>
-  <li>Conditional denoiser with continuous cross-attention to a source signal.</li>
-  <li>Small- to medium-scale seq2seq / language experiments vs discrete diffusion and vs AR baselines.</li>
-  <li>Theory: information preserved by the basis; consistency of arbitrary-length decode.</li>
-</ul>
-</div>
-<div class="card">
-<h4>Architecture open points</h4>
-<ul>
-  <li>Unimodal heads → mixture densities or continuous sparsemax.</li>
-  <li>Fuse continuous attention so memory claims become real.</li>
-  <li>Whether to diffuse coefficients \(B\) (fixed dim) or the signal on a grid (resolution vs cost).</li>
+  <li>Close or explain the length-40 exact-match gap.</li>
+  <li>Text: basis size, length head without a cue, baselines.</li>
+  <li>Readout and alignment metrics (event times, edges).</li>
+  <li>Index baseline at length 40; block-diffusion baseline.</li>
+  <li>Open Phase 1 checks: more seeds, constant-difficulty sweep, the \(K=N_b\) failure, truncated densities at the edges.</li>
 </ul>
 </div>
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="codemap">10. Code map & how to reproduce</h2>
+<h2 id="pic2">14. PIC2: report, presentation, schedule</h2>
+
+<h3 id="pic2-rules">14.1 What PIC2 requires</h3>
+<div class="grid2">
+<div class="card"><h4>Rules</h4><ul>
+  <li>Report of <b>20–25 pages</b> on the IST Overleaf template, submitted through <b>MEICapp</b> by <b>15 January 2027</b>.</li>
+  <li>Jury: advisor, co-advisor, and one other professor, normally also the examiner of the dissertation.</li>
+  <li>Public presentation of <b>at most 20 minutes</b>, then discussion. Advisors submit the minutes by <b>5 February 2027</b>.</li>
+  <li>References should be mostly journal, conference and workshop papers, not web pages.</li></ul></div>
+<div class="card"><h4>What you must show</h4><ul>
+  <li>The motivation for the work.</li>
+  <li>The objective and its requirements (R1–R4, §1).</li>
+  <li>Existing solutions, with a critical view (§9).</li>
+  <li>The main elements of the proposed solution (§4, §7, §10).</li>
+  <li>How it will be evaluated (§11).</li></ul></div>
+</div>
+
+<h3 id="pic2-report">14.2 The report</h3>
+<p>Title: <i>Diffusion over Continuous-Attention Signals for Variable-Length Sequence Generation</i>. Advisors: André F. T. Martins and Matthias Lindemann. 21 pages, on Overleaf as <i>IST-UL | MEIC PIC2 template (Copy)</i>; a backup of the first draft is in the project <i>PIC2 - backup original 2026-12-22</i>.</p>
+<table>
+  <tr><th>Report section</th><th>Content</th><th>On this page</th></tr>
+  <tr><td>Abstract</td><td>Idea, tasks, headline numbers, the gap</td><td>§0</td></tr>
+  <tr><td>1 Introduction</td><td>Motivation, requirements R1–R4, objectives, contributions</td><td>§1</td></tr>
+  <tr><td>2 Background</td><td>Continuous attention, Gaussian basis, diffusion on coefficients</td><td>§2–3</td></tr>
+  <tr><td>3 Related Work</td><td>Discrete, continuous, function-space, length by blocks/edits, Perceiver IO, summary table</td><td>§9</td></tr>
+  <tr><td>4 Proposed Solution</td><td>Pipeline figure, tasks with an example, codec (and the query-only form), denoiser, readout, length head, extension to text</td><td>§4, §7, §10</td></tr>
+  <tr><td>5 Evaluation Methodology and Preliminary Results</td><td>RQ1–RQ5, comparison, reverse stability, diagnosis, length head, keys, Phase 1, limitations</td><td>§6–8, §11</td></tr>
+  <tr><td>6 Work Schedule</td><td>Gantt chart for 2027, ordered tasks</td><td>§14.3</td></tr>
+  <tr><td>7 Conclusions</td><td>Findings and risks</td><td>§0, §10</td></tr>
+  <tr><td>Appendix</td><td>Per-length tables, index teacher forcing, failed configurations</td><td>§7, §12</td></tr>
+</table>
+
+<h3 id="pic2-schedule">14.3 Schedule</h3>
+<figure>
+  <img src="img/schedule.png" alt="schedule">
+  <figcaption><b>Figure 19.</b> The 2027 schedule proposed in the report. Blue bars are the text work, the main goal of the second semester. Month boundaries are a proposal to adjust.</figcaption>
+</figure>
+
+<h3 id="pic2-questions">14.4 Questions to prepare for the discussion</h3>
+<details><summary>"Your attention does not use keys. Why not follow the ∞-former?"</summary>
+<p>Both forms are implemented. Query-only is the form of the 2020 text classifier, and it scored the same as keys whenever training converged, on three tasks and three seeds. Keys win a pure content-lookup test, so they may matter on text, and the comparison will be repeated there. One keys run failed to converge, which points to optimisation (no warmup, no clipping) rather than the architecture.</p></details>
+<details><summary>"Why is exact match so low at length 40 if content accuracy is above 0.9?"</summary>
+<p>Almost all errors (98%) are on event boundaries: the events are present but their edges are off by one grid step. The diagnosis shows the codec can read the true length-40 signal almost perfectly, but a single denoising step already shifts the edges, so the loss is in the denoiser's prediction. Training on length 40 does not fix it either (the length-cued runs see 40 and still reach only 0.04–0.08).</p></details>
+<details><summary>"Why not predict the length first and use a masked canvas, like Mask-Predict?"</summary>
+<p>That works, and the masked canvas is close to our model on the synthetic tasks. But it fixes positions before generating, needs a model or canvas per length, and cannot re-read one sample at another length. The thesis claim is about the representation; whether it pays off on text is exactly RQ4, and it is not answered yet.</p></details>
+<details><summary>"Is \(t_i=i/K\) a sensible notion of time for text?"</summary>
+<p>It is the main risk. Inserting a word shifts every later token in time. The plan is to test it directly in the QQP pilot, starting with whether the codec can even reconstruct text at a reasonable basis size (§10).</p></details>
+<details><summary>"Three seeds is very few."</summary>
+<p>Agreed, and the protocol now requires at least five seeds with per-seed values for headline results (§11). The report shows per-seed values wherever a seed behaved differently.</p></details>
+<details><summary>"Does the stretch task test anything?"</summary>
+<p>Only the readout at different lengths: the ramp is identical in every example, so it does not test conditioning on the source. The report says so explicitly.</p></details>
+
+<!-- ======================================================================= -->
+<h2 id="codemap">15. Code map &amp; how to reproduce</h2>
 <table>
   <tr><th>File</th><th>Role</th></tr>
   <tr><td><code>data/synthetic.py</code></td><td>Task generator, \(f_n\) families, Bayes posterior, positional information, baselines</td></tr>
   <tr><td><code>model/attn_discrete.py</code></td><td>Bidirectional softmax attention (SDPA)</td></tr>
-  <tr><td><code>model/attn_continuous.py</code></td><td>RBF basis, cached \(G_K\), Gaussian densities, closed-form read-out — the Phase&nbsp;3 backbone</td></tr>
+  <tr><td><code>model/attn_continuous.py</code></td><td>RBF basis, cached \(G_K\), Gaussian densities (<code>density</code>: query, keys or none), closed-form read-out, and <code>ContinuousCoeffAttention</code> for signals given as coefficients</td></tr>
   <tr><td><code>model/positional.py</code></td><td>Time grid \(t_i=i/K\) and sinusoidal time encoding</td></tr>
   <tr><td><code>model/blocks.py</code>, <code>classifier.py</code></td><td>Pre-LN blocks; pooling + classification head</td></tr>
   <tr><td><code>train.py</code></td><td>Config, training loop, Evaluator vs Bayes, cost benchmark</td></tr>
@@ -590,12 +817,17 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>explainer/</code></td><td>This page + <code>make_figures.py</code></td></tr>
   <tr><td><code>data/seq_tasks.py</code></td><td>Stretch, motif and reverse tasks, renderable at any length</td></tr>
   <tr><td><code>model/signal_codec.py</code></td><td>Tokens to basis coefficients, and readout at a chosen length</td></tr>
-  <tr><td><code>model/diffusion.py</code></td><td>DDPM on coefficients and the conditional denoiser</td></tr>
+  <tr><td><code>model/diffusion.py</code></td><td>DDPM on coefficients and the conditional denoiser (softmax by default, or <code>attention="continuous"</code>)</td></tr>
   <tr><td><code>model/baselines.py</code></td><td>Fixed masked canvas, and index-position seq2seq with the requested length as an input</td></tr>
   <tr><td><code>model/length_head.py</code></td><td>Predict readout length from the source coefficients</td></tr>
   <tr><td><code>train_signal.py</code></td><td>Train and evaluate the signal pipeline</td></tr>
   <tr><td><code>experiments/run_signal_seeds.py</code></td><td>Three seeds, mean and spread</td></tr>
-  <tr><td><code>README.md</code></td><td>How to run the new code, and the measured numbers</td></tr>
+  <tr><td><code>experiments/diagnose_sampling.py</code></td><td>Where length-40 sampling loses alignment: oracle, one step, full chain</td></tr>
+  <tr><td><code>experiments/diagnose_index.py</code></td><td>Index baseline: teacher forcing vs free generation</td></tr>
+  <tr><td><code>experiments/attention_ablation.py</code></td><td>Query, keys, none and continuous denoiser, three seeds, motif and reverse</td></tr>
+  <tr><td><code>experiments/content_lookup.py</code></td><td>Content-lookup test: softmax vs query-only vs keys</td></tr>
+  <tr><td><code>runs/signal_*_keys_gpu</code></td><td>GPU rerun with keys in the codec (§8.3)</td></tr>
+  <tr><td><code>README.md</code></td><td>How to run the code, and the measured numbers</td></tr>
 </table>
 <pre><code class="language-bash">cd thesis
 python experiments/compare.py    --config configs/position_only.yaml
@@ -606,7 +838,10 @@ python experiments/diagnose.py   runs/compare_position_only/continuous_s0
 python explainer/make_figures.py
 python experiments/run_signal_seeds.py --seeds 0 1 2 --length
 python experiments/diagnose_index.py
-python experiments/plot_signal.py</code></pre>
+python experiments/plot_signal.py
+python experiments/attention_ablation.py --seeds 0 1 2 --workers 2
+python experiments/content_lookup.py --seeds 0 1 2
+python train_signal.py --config configs/signal_small.yaml codec_density=keys seed=0 out_dir=runs/example_keys</code></pre>
 
 <h3>References</h3>
 <ul>
@@ -625,6 +860,13 @@ python experiments/plot_signal.py</code></pre>
   <li>S. Sahoo et al. <i>Simple and Effective Masked Diffusion Language Models.</i> NeurIPS 2024.</li>
   <li>M. Arriola et al. <i>Block Diffusion.</i> ICLR 2025.</li>
   <li>M. Havasi, B. Karrer, I. Gat, R. T. Q. Chen. <i>Edit Flows.</i> NeurIPS 2025.</li>
+  <li>S. Gong, M. Li, J. Feng, Z. Wu, L. Kong. <i>DiffuSeq: Sequence to Sequence Text Generation with Diffusion Models.</i> ICLR 2023. <a href="https://arxiv.org/abs/2210.08933">arXiv:2210.08933</a>.</li>
+  <li>M. Ghazvininejad, O. Levy, Y. Liu, L. Zettlemoyer. <i>Mask-Predict: Parallel Decoding of Conditional Masked Language Models.</i> EMNLP-IJCNLP 2019. <a href="https://arxiv.org/abs/1904.09324">arXiv:1904.09324</a>.</li>
+  <li>J. Gu, C. Wang, J. Zhao. <i>Levenshtein Transformer.</i> NeurIPS 2019. <a href="https://arxiv.org/abs/1905.11006">arXiv:1905.11006</a>.</li>
+  <li>M. Reid, V. J. Hellendoorn, G. Neubig. <i>DiffusER: Diffusion via Edit-based Reconstruction.</i> ICLR 2023. <a href="https://arxiv.org/abs/2210.16886">arXiv:2210.16886</a>.</li>
+  <li>A. Lou, C. Meng, S. Ermon. <i>Discrete Diffusion Modeling by Estimating the Ratios of the Data Distribution.</i> ICML 2024. <a href="https://arxiv.org/abs/2310.16834">arXiv:2310.16834</a>.</li>
+  <li>A. Nichol, P. Dhariwal. <i>Improved Denoising Diffusion Probabilistic Models.</i> ICML 2021. <a href="https://arxiv.org/abs/2102.09672">arXiv:2102.09672</a>.</li>
+  <li>A. Jaegle et al. <i>Perceiver IO: A General Architecture for Structured Inputs &amp; Outputs.</i> ICLR 2022. <a href="https://arxiv.org/abs/2107.14795">arXiv:2107.14795</a>.</li>
 </ul>
 </main>
 </body>
