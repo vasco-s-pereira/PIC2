@@ -467,9 +467,11 @@ def run(cfg: dict) -> dict:
 
     codec = SignalCodec(task.vocab_size, cfg["n_embd"], cfg["n_basis"],
                         cfg["n_layer"], cfg["n_head"],
-                        fit_grid=cfg.get("fit_grid")).to(device)
+                        fit_grid=cfg.get("fit_grid"),
+                        density=cfg.get("codec_density", "query")).to(device)
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)
-    denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"]).to(device)
+    denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"],
+                             attention=cfg.get("denoiser_attention", "discrete")).to(device)
     length_head = None
     if getattr(task, "length_choices", None):
         length_head = LengthHead(cfg["n_embd"], len(task.length_choices)).to(device)

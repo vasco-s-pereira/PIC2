@@ -95,3 +95,15 @@ def test_diffusion_shapes_and_canvas_refuses_another_length():
     assert short.shape == (2, 5, 6)
     assert not torch.equal(short, long)
     assert index.generate(src_tok, 16).shape == (2, 16)
+
+
+@pytest.mark.parametrize("attention", ["discrete", "continuous"])
+def test_denoiser_uses_the_source_and_every_parameter(attention):
+    torch.manual_seed(0)
+    den = CoeffDenoiser(n_basis=8, n_embd=16, n_layer=2, n_head=2, attention=attention)
+    x, src, t = torch.randn(2, 8, 16), torch.randn(2, 8, 16), torch.tensor([0, 4])
+    out = den(x, t, src)
+    assert out.shape == x.shape
+    assert not torch.allclose(out, den(x, t, src + 1.0))
+    out.square().mean().backward()
+    assert all(p.grad is not None for p in den.parameters())

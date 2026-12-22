@@ -66,9 +66,11 @@ def load(ckpt_path: str, device):
     if cfg.get("fit_grid"):
         codec_kw["fit_grid"] = cfg.get("fit_grid")
     codec = SignalCodec(cfg["vocab_size"], cfg["n_embd"], cfg["n_basis"],
-                        cfg["n_layer"], cfg["n_head"], **codec_kw).to(device)
+                        cfg["n_layer"], cfg["n_head"],
+                        density=cfg.get("codec_density", "query"), **codec_kw).to(device)
     codec.load_state_dict(ckpt["codec"])
-    denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"]).to(device)
+    denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"],
+                             attention=cfg.get("denoiser_attention", "discrete")).to(device)
     denoiser.load_state_dict(ckpt["denoiser"])
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)
     codec.eval(); denoiser.eval()

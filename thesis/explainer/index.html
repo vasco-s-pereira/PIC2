@@ -216,7 +216,7 @@ def fit(self, X):   # (Bsz, K, d) -> (Bsz, N_b, d)
 <h3 id="density">3.2 Gaussian attention densities</h3>
 <p>Discrete attention picks a distribution over \(K\) points. Continuous attention picks a density over \([0,1]\). Softmax is the solution of an entropy-regularised maximisation over \(\Delta^K\); the continuous analogue with differential entropy yields \(p_i(t)\propto\exp f_i(t)\). A quadratic score \(f_i(t)=-(t-\mu_i)^2/(2\sigma_i^2)\) gives a Gaussian:</p>
 \[ \mu_i = \mathrm{sigmoid}(w_\mu^\top q_i + b_\mu)\in(0,1), \qquad \sigma_i^2=\mathrm{softplus}(w_\sigma^\top q_i + b_\sigma) > 0. \]
-<div class="callout"><b>No keys.</b> Where a head looks is decided by the query alone. That removes the key projection (continuous model: 373,656 params vs discrete 406,152) and changes the inductive bias: attention becomes "look at this region of the signal", not "compare against every token".</div>
+<div class="callout"><b>No keys (earlier version).</b> The code now also offers the ∞-former form, in which the query is first compared with keys from the signal (<code>density: keys</code>); see the README section on continuous attention. In the version described here, where a head looks is decided by the query alone. That removes the key projection (continuous model: 373,656 params vs discrete 406,152) and changes the inductive bias: attention becomes "look at this region of the signal", not "compare against every token".</div>
 
 <h3 id="closedform">3.3 The closed-form read-out</h3>
 <p>The context vector is the expected value of the signal under the density:</p>

@@ -4,6 +4,16 @@ The K hidden states are turned into a continuous signal X_bar(t) = B^T psi(t) by
 regression on N_b Gaussian basis functions; each query attends with a Gaussian density
 p_i = N(mu_i, sigma_i^2) over t in [0, 1] and reads out z_i = V^T E_{p_i}[psi(t)], which has
 a closed form. Cost is O(K N_b d) instead of O(K^2 d).
+
+How (mu_i, sigma_i^2) are obtained is set by `density`:
+
+- "keys": the infinity-former. The query is compared with keys computed from the signal,
+  s_i = K_h q_i / sqrt(d_h) in R^{N_b} with K_h = B W^K, and mu and sigma^2 are affine
+  maps of s_i. The attended position therefore depends on the content of the signal.
+- "query": mu and sigma^2 are affine maps of the query alone, close to the text
+  classifier of Martins et al. 2020, which maps one document vector to (mu, sigma^2).
+  A query cannot search the signal for content. Runs before this option existed use it.
+- "none": no attention (the block keeps its MLP). Ablation only.
 """
 import math
 
@@ -60,9 +70,16 @@ class ContinuousBasis(nn.Module):
         return gaussian_pdf(mu[..., None], self.centers.to(mu.dtype), var[..., None] + self.sigma ** 2)
 
 
+DENSITIES = ("keys", "query", "none")
+
+
 class ContinuousSelfAttention(nn.Module):
     def __init__(self, cfg, basis: ContinuousBasis):
         super().__init__()
+        # A config without the field is an earlier run, which used the query-only density.
+        self.density = getattr(cfg, "density", "query")
+        if self.density not in DENSITIES:
+            raise ValueError(f"density must be one of {DENSITIES}, got {self.density!r}")
         assert cfg.n_embd % cfg.n_head == 0
         self.n_head, self.n_embd = cfg.n_head, cfg.n_embd
         dh = cfg.n_embd // cfg.n_head
@@ -71,30 +88,57 @@ class ContinuousSelfAttention(nn.Module):
         self.v = nn.Linear(cfg.n_embd, cfg.n_embd, bias=cfg.bias)
         self.c_proj = nn.Linear(cfg.n_embd, cfg.n_embd, bias=cfg.bias)
         self.resid_dropout = nn.Dropout(cfg.dropout)
-        # per-head affine maps of the query to (mu, sigma^2), as in the infinity-former
-        self.w_mu = nn.Parameter(torch.randn(cfg.n_head, dh) / math.sqrt(dh))
+        # Per-head affine maps to (mu, sigma^2). Their input is the vector of N_b key scores
+        # for "keys", and the query itself (d_h) for "query".
+        n_in = basis.n_basis if self.density == "keys" else dh
+        if self.density == "keys":
+            # No bias: fitting the projected states then equals projecting the coefficients.
+            self.k = nn.Linear(cfg.n_embd, cfg.n_embd, bias=False)
+        self.w_mu = nn.Parameter(torch.randn(cfg.n_head, n_in) / math.sqrt(n_in))
         self.b_mu = nn.Parameter(torch.zeros(cfg.n_head))
-        self.w_var = nn.Parameter(torch.randn(cfg.n_head, dh) / math.sqrt(dh))
+        self.w_var = nn.Parameter(torch.randn(cfg.n_head, n_in) / math.sqrt(n_in))
         self.b_var = nn.Parameter(torch.full((cfg.n_head,), inverse_softplus(cfg.init_var)))
         self.record = False
         self.last_mu = self.last_var = None
 
-    def density_params(self, q: torch.Tensor):
-        """q: (Bsz, H, T, dh) -> mu, sigma^2 each (Bsz, H, T)."""
-        mu = torch.sigmoid(torch.einsum("bhtd,hd->bht", q, self.w_mu) + self.b_mu[:, None])
-        var = F.softplus(torch.einsum("bhtd,hd->bht", q, self.w_var) + self.b_var[:, None])
+    def density_params(self, a: torch.Tensor):
+        """a: (Bsz, H, T, n_in), key scores or queries -> mu, sigma^2 each (Bsz, H, T)."""
+        mu = torch.sigmoid(torch.einsum("bhtd,hd->bht", a, self.w_mu) + self.b_mu[:, None])
+        var = F.softplus(torch.einsum("bhtd,hd->bht", a, self.w_var) + self.b_var[:, None])
         return mu, var
 
-    def forward(self, x: torch.Tensor, n_prefix: int = 0) -> torch.Tensor:
-        """x: (Bsz, n_prefix + K, d). Prefix tokens (e.g. [CLS]) query but are not part of the signal."""
-        Bsz, T, d = x.shape
-        H, dh = self.n_head, d // self.n_head
-        Bcoef = self.basis.fit(self.v(x[:, n_prefix:]))                   # (Bsz, N_b, d)
-        Vh = Bcoef.view(Bsz, -1, H, dh).transpose(1, 2)                   # (Bsz, H, N_b, dh)
-        q = self.q(x).view(Bsz, T, H, dh).transpose(1, 2)                 # (Bsz, H, T, dh)
+    def _heads(self, x: torch.Tensor) -> torch.Tensor:
+        """(Bsz, L, d) -> (Bsz, H, L, d_h)."""
+        return x.view(x.shape[0], x.shape[1], self.n_head, -1).transpose(1, 2)
+
+    def attend(self, x: torch.Tensor, v_coef: torch.Tensor, k_coef: torch.Tensor | None):
+        """Queries from x: (Bsz, T, d); value and key signals as coefficients (Bsz, N_b, d)."""
+        q = self._heads(self.q(x))                                        # (Bsz, H, T, dh)
+        if self.density == "keys":
+            q = q @ self._heads(k_coef).transpose(-1, -2) / math.sqrt(q.shape[-1])  # (.., T, N_b)
         mu, var = self.density_params(q)
         if self.record:
             self.last_mu, self.last_var = mu.detach(), var.detach()
         w = self.basis.expected_psi(mu, var)                              # (Bsz, H, T, N_b)
-        z = w @ Vh                                                        # (Bsz, H, T, dh)
-        return self.resid_dropout(self.c_proj(z.transpose(1, 2).reshape(Bsz, T, d)))
+        z = w @ self._heads(v_coef)                                       # (Bsz, H, T, dh)
+        return self.resid_dropout(self.c_proj(z.transpose(1, 2).reshape(x.shape)))
+
+    def forward(self, x: torch.Tensor, n_prefix: int = 0) -> torch.Tensor:
+        """x: (Bsz, n_prefix + K, d). Prefix tokens (e.g. [CLS]) query but are not part of the signal."""
+        if self.density == "none":
+            return torch.zeros_like(x)
+        states = x[:, n_prefix:]
+        k_coef = self.basis.fit(self.k(states)) if self.density == "keys" else None
+        return self.attend(x, self.basis.fit(self.v(states)), k_coef)
+
+
+class ContinuousCoeffAttention(ContinuousSelfAttention):
+    """The same attention when the memory is already a signal, given by its coefficients.
+
+    Used inside the denoiser: no ridge fit is needed. Values are divided by N_b because
+    sum_j psi_j(t) is about N_b, a factor the ridge fit would otherwise absorb.
+    """
+
+    def forward(self, x: torch.Tensor, memory: torch.Tensor) -> torch.Tensor:
+        k_coef = self.k(memory) if self.density == "keys" else None
+        return self.attend(x, self.v(memory) / self.basis.n_basis, k_coef)
