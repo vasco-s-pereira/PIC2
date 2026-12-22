@@ -1,0 +1,326 @@
+[
+ {
+  "task": "reverse",
+  "k_src": 16,
+  "k_tgt": 16,
+  "teacher_forced_content": 0.998633861541748,
+  "generate_content": 0.998633861541748,
+  "generate_exact": 0.990234375,
+  "generate_token": 0.9993896484375
+ },
+ {
+  "task": "reverse",
+  "k_src": 16,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9044471383094788,
+  "generate_content": 0.8849158883094788,
+  "generate_exact": 0.291015625,
+  "generate_token": 0.932373046875
+ },
+ {
+  "task": "reverse",
+  "k_src": 16,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.9695327877998352,
+  "generate_content": 0.9627623558044434,
+  "generate_exact": 0.40234375,
+  "generate_token": 0.97076416015625
+ },
+ {
+  "task": "reverse",
+  "k_src": 16,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.4132588803768158,
+  "generate_content": 0.0875517949461937,
+  "generate_exact": 0.0,
+  "generate_token": 0.562695324420929
+ },
+ {
+  "task": "reverse",
+  "k_src": 24,
+  "k_tgt": 16,
+  "teacher_forced_content": 0.9078529477119446,
+  "generate_content": 0.9055833220481873,
+  "generate_exact": 0.314453125,
+  "generate_token": 0.93505859375
+ },
+ {
+  "task": "reverse",
+  "k_src": 24,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9906823039054871,
+  "generate_content": 0.9906823039054871,
+  "generate_exact": 0.91015625,
+  "generate_token": 0.99609375
+ },
+ {
+  "task": "reverse",
+  "k_src": 24,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.9531742334365845,
+  "generate_content": 0.9110760688781738,
+  "generate_exact": 0.236328125,
+  "generate_token": 0.93829345703125
+ },
+ {
+  "task": "reverse",
+  "k_src": 24,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.4214905798435211,
+  "generate_content": 0.07489146292209625,
+  "generate_exact": 0.0,
+  "generate_token": 0.5635742545127869
+ },
+ {
+  "task": "reverse",
+  "k_src": 32,
+  "k_tgt": 16,
+  "teacher_forced_content": 0.9990970492362976,
+  "generate_content": 0.9990970492362976,
+  "generate_exact": 0.982421875,
+  "generate_token": 0.9989013671875
+ },
+ {
+  "task": "reverse",
+  "k_src": 32,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9276276230812073,
+  "generate_content": 0.9051051139831543,
+  "generate_exact": 0.322265625,
+  "generate_token": 0.9493001699447632
+ },
+ {
+  "task": "reverse",
+  "k_src": 32,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.9936979413032532,
+  "generate_content": 0.9889714121818542,
+  "generate_exact": 0.775390625,
+  "generate_token": 0.99053955078125
+ },
+ {
+  "task": "reverse",
+  "k_src": 32,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.42859718203544617,
+  "generate_content": 0.0742877721786499,
+  "generate_exact": 0.0,
+  "generate_token": 0.5711914300918579
+ },
+ {
+  "task": "stretch",
+  "k_src": 16,
+  "k_tgt": 16,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 16,
+  "k_tgt": 24,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 16,
+  "k_tgt": 32,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 16,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.5250000357627869,
+  "generate_content": 0.25,
+  "generate_exact": 0.0,
+  "generate_token": 0.25
+ },
+ {
+  "task": "stretch",
+  "k_src": 24,
+  "k_tgt": 16,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 24,
+  "k_tgt": 24,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 24,
+  "k_tgt": 32,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 24,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.5250000357627869,
+  "generate_content": 0.25,
+  "generate_exact": 0.0,
+  "generate_token": 0.25
+ },
+ {
+  "task": "stretch",
+  "k_src": 32,
+  "k_tgt": 16,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 32,
+  "k_tgt": 24,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 32,
+  "k_tgt": 32,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "stretch",
+  "k_src": 32,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.5250000357627869,
+  "generate_content": 0.25,
+  "generate_exact": 0.0,
+  "generate_token": 0.25
+ },
+ {
+  "task": "motif",
+  "k_src": 16,
+  "k_tgt": 16,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "motif",
+  "k_src": 16,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9155649542808533,
+  "generate_content": 0.8843149542808533,
+  "generate_exact": 0.341796875,
+  "generate_token": 0.9427897334098816
+ },
+ {
+  "task": "motif",
+  "k_src": 16,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.9790114760398865,
+  "generate_content": 0.9785601496696472,
+  "generate_exact": 0.607421875,
+  "generate_token": 0.9840087890625
+ },
+ {
+  "task": "motif",
+  "k_src": 16,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.454332560300827,
+  "generate_content": 0.15276525914669037,
+  "generate_exact": 0.0,
+  "generate_token": 0.5835937857627869
+ },
+ {
+  "task": "motif",
+  "k_src": 24,
+  "k_tgt": 16,
+  "teacher_forced_content": 0.9042215347290039,
+  "generate_content": 0.8987744450569153,
+  "generate_exact": 0.37109375,
+  "generate_token": 0.9381103515625
+ },
+ {
+  "task": "motif",
+  "k_src": 24,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9996994733810425,
+  "generate_content": 0.9996994733810425,
+  "generate_exact": 0.998046875,
+  "generate_token": 0.9999186396598816
+ },
+ {
+  "task": "motif",
+  "k_src": 24,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.93021160364151,
+  "generate_content": 0.8984691500663757,
+  "generate_exact": 0.251953125,
+  "generate_token": 0.93951416015625
+ },
+ {
+  "task": "motif",
+  "k_src": 24,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.4071997106075287,
+  "generate_content": 0.13223588466644287,
+  "generate_exact": 0.0,
+  "generate_token": 0.5791015625
+ },
+ {
+  "task": "motif",
+  "k_src": 32,
+  "k_tgt": 16,
+  "teacher_forced_content": 1.0,
+  "generate_content": 1.0,
+  "generate_exact": 1.0,
+  "generate_token": 1.0
+ },
+ {
+  "task": "motif",
+  "k_src": 32,
+  "k_tgt": 24,
+  "teacher_forced_content": 0.9174174666404724,
+  "generate_content": 0.9018018245697021,
+  "generate_exact": 0.333984375,
+  "generate_token": 0.9486491084098816
+ },
+ {
+  "task": "motif",
+  "k_src": 32,
+  "k_tgt": 32,
+  "teacher_forced_content": 0.9990997314453125,
+  "generate_content": 0.9988746047019958,
+  "generate_exact": 0.986328125,
+  "generate_token": 0.99951171875
+ },
+ {
+  "task": "motif",
+  "k_src": 32,
+  "k_tgt": 40,
+  "teacher_forced_content": 0.41182833909988403,
+  "generate_content": 0.1202668622136116,
+  "generate_exact": 0.0,
+  "generate_token": 0.5787597894668579
+ }
+]
