@@ -135,7 +135,7 @@ class Evaluator:
     """Fixed evaluation sets per K; model and Bayes-optimal scored on the same sequences."""
 
     def __init__(self, task: SyntheticTask, Ks, n: int, seed: int):
-        self.task, self.sets = task, {}
+        self.sets = {}
         for K in Ks:
             g = torch.Generator().manual_seed(10_000 + seed * 7919 + K)
             x, y = task.sample(n, K, generator=g)

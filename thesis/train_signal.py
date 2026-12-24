@@ -70,6 +70,18 @@ def center_loss(logits, times, labels):
     return total / labels.shape[1]
 
 
+def sequence_ce(logits, tokens):
+    return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tokens.reshape(-1))
+
+
+def boundary_mask(tgt):
+    """Positions whose token differs from a neighbour's."""
+    edge = torch.zeros_like(tgt, dtype=torch.bool)
+    edge[:, 1:] |= tgt[:, 1:] != tgt[:, :-1]
+    edge[:, :-1] |= tgt[:, :-1] != tgt[:, 1:]
+    return edge
+
+
 def token_loss(logits, tgt, boundary_weight: float):
     """Cross-entropy, optionally upweighting positions where the target token changes."""
     per = F.cross_entropy(
@@ -77,22 +89,15 @@ def token_loss(logits, tgt, boundary_weight: float):
     ).view_as(tgt)
     if boundary_weight == 1.0:
         return per.mean()
-    edge = torch.zeros_like(tgt, dtype=torch.bool)
-    edge[:, 1:] |= tgt[:, 1:] != tgt[:, :-1]
-    edge[:, :-1] |= tgt[:, :-1] != tgt[:, 1:]
-    weight = torch.where(edge, torch.full_like(per, boundary_weight), torch.ones_like(per))
+    weight = torch.where(boundary_mask(tgt), torch.full_like(per, boundary_weight), torch.ones_like(per))
     return (per * weight).sum() / weight.sum()
 
 
 def error_breakdown(pred: torch.Tensor, tgt: torch.Tensor) -> dict:
     """Why a sequence misses an exact match: how many tokens, and whether they sit on a boundary."""
     err = pred != tgt
-    edge = torch.zeros_like(tgt, dtype=torch.bool)
-    if tgt.shape[1] > 1:
-        edge[:, 1:] |= tgt[:, 1:] != tgt[:, :-1]
-        edge[:, :-1] |= tgt[:, :-1] != tgt[:, 1:]
     n_err = int(err.sum().item())
-    boundary_err = int((err & edge).sum().item())
+    boundary_err = int((err & boundary_mask(tgt)).sum().item())
     hamming = err.float().sum(dim=-1)
     missed = hamming > 0
     return {
@@ -100,6 +105,18 @@ def error_breakdown(pred: torch.Tensor, tgt: torch.Tensor) -> dict:
         "mean_hamming_if_wrong": hamming[missed].mean().item() if missed.any() else 0.0,
         "boundary_error_frac": (boundary_err / n_err) if n_err else 0.0,
         "frac_exact": (~missed).float().mean().item(),
+    }
+
+
+def score_row(model: str, pred, tgt, k_src: int, **extra) -> dict:
+    return {
+        "model": model,
+        "k_src": k_src, "k_tgt": tgt.shape[1],
+        "token_acc": token_accuracy(pred, tgt),
+        "content_acc": content_accuracy(pred, tgt),
+        "exact": exact_match(pred, tgt),
+        **extra,
+        **error_breakdown(pred, tgt),
     }
 
 
@@ -140,19 +157,11 @@ def train_codec(codec, task, cfg, device):
         # Codec learns to represent a token sequence as a signal and to read that same
         # sequence back at its own length, and at another training length when the task
         # is time-aligned (stretch, motif). Reverse is not trained as a copy.
-        loss_src = F.cross_entropy(
-            codec.reconstruct_logits(src, k_src).reshape(-1, task.vocab_size), src.reshape(-1)
-        )
+        loss_src = sequence_ce(codec.reconstruct_logits(src), src)
         if task.name == "reverse":
-            loss = loss_src + F.cross_entropy(
-                codec.reconstruct_logits(tgt, k_tgt).reshape(-1, task.vocab_size), tgt.reshape(-1)
-            )
+            loss = loss_src + sequence_ce(codec.reconstruct_logits(tgt), tgt)
         else:
-            loss_cross = F.cross_entropy(
-                codec.decode_logits(codec.encode(src), k_tgt).reshape(-1, task.vocab_size),
-                tgt.reshape(-1),
-            )
-            loss = loss_src + loss_cross
+            loss = loss_src + sequence_ce(codec.decode_logits(codec.encode(src), k_tgt), tgt)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
@@ -194,14 +203,9 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         if coef_render is not None and int(coef_render) == 40:
             raise ValueError("length 40 must stay unseen during training")
         tgt_for_coef = tgt if coef_render is None else task.render_tgt(latent, int(coef_render)).to(device)
-        if cfg.get("freeze_codec"):
-            with torch.no_grad():
-                src_coef = codec.encode(src)
-                tgt_coef = codec.encode(tgt_for_coef)
-        else:
-            src_coef = codec.encode(src)
-            with torch.no_grad():
-                tgt_coef = codec.encode(tgt_for_coef)
+        src_coef = codec.encode(src)
+        with torch.no_grad():
+            tgt_coef = codec.encode(tgt_for_coef)
         noise = torch.randn_like(tgt_coef)
         t = torch.randint(0, diffusion.steps, (src.shape[0],), device=device)
         xt = diffusion.q_sample(tgt_coef, t, noise)
@@ -235,11 +239,8 @@ def train_diffusion(codec, denoiser, diffusion, task, cfg, device, length_head=N
         # codec, after training, could no longer read an event boundary back exactly.
         recon_weight = float(cfg.get("recon_weight", 0.0))
         if recon_weight and not cfg.get("freeze_codec"):
-            loss_recon = F.cross_entropy(
-                codec.reconstruct_logits(src, k_src).reshape(-1, task.vocab_size), src.reshape(-1)
-            ) + F.cross_entropy(
-                codec.reconstruct_logits(tgt, k_tgt).reshape(-1, task.vocab_size), tgt.reshape(-1)
-            )
+            loss_recon = (sequence_ce(codec.reconstruct_logits(src), src)
+                          + sequence_ce(codec.reconstruct_logits(tgt), tgt))
             loss = loss + recon_weight * loss_recon
         center_weight = float(cfg.get("center_weight", 0.0))
         if center_weight and "times" in latent:
@@ -280,17 +281,8 @@ def eval_diffusion(codec, denoiser, diffusion, task, cfg, device):
                 coef = sample_coefficients(diffusion, denoiser, codec.encode(src))
                 tgt = task.render_tgt(latent, k_tgt).to(device)
                 pred = codec.decode(coef, k_tgt)
-                row = {
-                    "model": "signal_diffusion",
-                    "k_src": k_src, "k_tgt": k_tgt,
-                    "seen_length": k_tgt in train_lengths,
-                    "same_signal": False,
-                    "token_acc": token_accuracy(pred, tgt),
-                    "content_acc": content_accuracy(pred, tgt),
-                    "exact": exact_match(pred, tgt),
-                }
-                row.update(error_breakdown(pred, tgt))
-                rows.append(row)
+                rows.append(score_row("signal_diffusion", pred, tgt, k_src,
+                                      seen_length=k_tgt in train_lengths, same_signal=False))
             continue
         latent = task.sample_latent(n, generator=g)
         src = task.render_src(latent, k_src).to(device)
@@ -298,17 +290,8 @@ def eval_diffusion(codec, denoiser, diffusion, task, cfg, device):
         for k_tgt in cfg["eval_lengths"]:
             tgt = task.render_tgt(latent, k_tgt).to(device)
             pred = codec.decode(coef, k_tgt)
-            row = {
-                "model": "signal_diffusion",
-                "k_src": k_src, "k_tgt": k_tgt,
-                "seen_length": k_tgt in train_lengths,
-                "same_signal": True,
-                "token_acc": token_accuracy(pred, tgt),
-                "content_acc": content_accuracy(pred, tgt),
-                "exact": exact_match(pred, tgt),
-            }
-            row.update(error_breakdown(pred, tgt))
-            rows.append(row)
+            rows.append(score_row("signal_diffusion", pred, tgt, k_src,
+                                  seen_length=k_tgt in train_lengths, same_signal=True))
     if not cfg.get("freeze_codec"):
         codec.train()
     denoiser.train()
@@ -391,16 +374,8 @@ def eval_masked(model, task, cfg, device):
         src, tgt, _ = draw_pair(task, cfg["eval_size"], k_src, k_tgt, g)
         src, tgt = src.to(device), tgt.to(device)
         pred = model.generate(src)
-        row = {
-            "model": "masked_canvas",
-            "k_src": k_src, "k_tgt": k_tgt,
-            "token_acc": token_accuracy(pred, tgt),
-            "content_acc": content_accuracy(pred, tgt),
-            "exact": exact_match(pred, tgt),
-            "note": f"trained on canvas length {k_tgt}",
-        }
-        row.update(error_breakdown(pred, tgt))
-        rows.append(row)
+        rows.append(score_row("masked_canvas", pred, tgt, k_src,
+                              note=f"trained on canvas length {k_tgt}"))
     return rows
 
 
@@ -439,21 +414,14 @@ def eval_index(model, task, cfg, device):
             src, tgt, _ = draw_pair(task, cfg["eval_size"], k_src, k_tgt, g)
             src, tgt = src.to(device), tgt.to(device)
             pred = model.generate(src, k_tgt)
-            bos = torch.full((tgt.shape[0], 1), model.bos, device=device, dtype=torch.long)
-            forced = model.logits(src, torch.cat([bos, tgt[:, :-1]], dim=1), k_tgt).argmax(-1)
-            row = {
-                "model": "index_seq2seq",
-                "k_src": k_src, "k_tgt": k_tgt,
-                "seen_length": k_tgt in train_lengths,
-                "token_acc": token_accuracy(pred, tgt),
-                "content_acc": content_accuracy(pred, tgt),
-                "exact": exact_match(pred, tgt),
-                "teacher_forced_token": token_accuracy(forced, tgt),
-                "teacher_forced_content": content_accuracy(forced, tgt),
-                "teacher_forced_exact": exact_match(forced, tgt),
-            }
-            row.update(error_breakdown(pred, tgt))
-            rows.append(row)
+            forced = model.teacher_forced_logits(src, tgt).argmax(-1)
+            rows.append(score_row(
+                "index_seq2seq", pred, tgt, k_src,
+                seen_length=k_tgt in train_lengths,
+                teacher_forced_token=token_accuracy(forced, tgt),
+                teacher_forced_content=content_accuracy(forced, tgt),
+                teacher_forced_exact=exact_match(forced, tgt),
+            ))
     return rows
 
 

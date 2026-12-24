@@ -109,7 +109,6 @@ class SyntheticTask:
         fams = rng.choice(list(cfg.families), size=N)
         self.f_params = [_finalize_f(_sample_f(rng, f), match_mean) for f in fams]
 
-        self.Q1_raw, self.Q2_raw = Q1, Q2
         qbar = np.concatenate([Q1, Q2]).mean(0, keepdims=True)
         s = cfg.signal_scale
         self.Q1 = qbar + s * (Q1 - qbar)

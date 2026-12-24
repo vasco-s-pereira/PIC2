@@ -25,9 +25,6 @@ def time_grid(K: int) -> torch.Tensor:
 class SeqBatch:
     src: torch.Tensor          # (B, K_src) long
     tgt: torch.Tensor          # (B, K_tgt) long
-    k_src: int
-    k_tgt: int
-    task: str
 
 
 class SeqTask:
@@ -46,8 +43,7 @@ class SeqTask:
     def sample(self, batch: int, k_src: int, k_tgt: int,
                generator: torch.Generator | None = None) -> SeqBatch:
         latent = self.sample_latent(batch, generator)
-        return SeqBatch(self.render_src(latent, k_src), self.render_tgt(latent, k_tgt),
-                        k_src, k_tgt, self.name)
+        return SeqBatch(self.render_src(latent, k_src), self.render_tgt(latent, k_tgt))
 
 
 class StretchTask(SeqTask):

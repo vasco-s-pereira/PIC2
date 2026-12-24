@@ -38,11 +38,6 @@ class GaussianDiffusion(nn.Module):
         s = self.sqrt_1mab[t].view(-1, *([1] * (x0.ndim - 1)))
         return a * x0 + s * noise
 
-    def predict_x0(self, xt: torch.Tensor, t: torch.Tensor, eps: torch.Tensor) -> torch.Tensor:
-        a = self.sqrt_ab[t].view(-1, *([1] * (xt.ndim - 1)))
-        s = self.sqrt_1mab[t].view(-1, *([1] * (xt.ndim - 1)))
-        return (xt - s * eps) / a.clamp_min(1e-4)
-
 
 class ContinuousDecoderLayer(nn.Module):
     """nn.TransformerDecoderLayer (post-norm) with continuous attention in both places."""
@@ -80,7 +75,6 @@ class CoeffDenoiser(nn.Module):
         if attention not in ("discrete", "continuous"):
             raise ValueError(f"attention must be discrete or continuous, got {attention!r}")
         self.attention = attention
-        self.n_basis = n_basis
         self.n_embd = n_embd
         self.time_emb = nn.Sequential(
             nn.Linear(n_embd, n_embd), nn.SiLU(), nn.Linear(n_embd, n_embd)
@@ -131,13 +125,18 @@ class CoeffDenoiser(nn.Module):
 
 @torch.no_grad()
 def sample_coefficients(diffusion: GaussianDiffusion, denoiser: CoeffDenoiser,
-                        source: torch.Tensor, generator: torch.Generator | None = None) -> torch.Tensor:
-    """Ancestral sampling. Returns predicted clean coefficients (B, N_b, d)."""
+                        source: torch.Tensor, trace: dict[int, torch.Tensor] | None = None) -> torch.Tensor:
+    """Ancestral sampling. Returns predicted clean coefficients (B, N_b, d).
+
+    A `trace` dict is filled with the x0 prediction made at every step.
+    """
     B, Nb, d = source.shape
     x = torch.randn(B, Nb, d, device=source.device)
     for step in reversed(range(diffusion.steps)):
         t = torch.full((B,), step, device=source.device, dtype=torch.long)
         x0 = denoiser(x, t, source).clamp(-8, 8)
+        if trace is not None:
+            trace[step] = x0
         if step == 0:
             x = x0
             break

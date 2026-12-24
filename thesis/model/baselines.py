@@ -8,8 +8,6 @@ several lengths with padding, but a position is an index, not a time in [0, 1].
 """
 from __future__ import annotations
 
-import math
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -22,7 +20,6 @@ class MaskedCanvas(nn.Module):
         self.vocab_size = vocab_size
         self.mask_id = vocab_size          # extra mask token
         self.k_canvas = k_canvas
-        self.n_embd = n_embd
         self.src_emb = nn.Embedding(vocab_size, n_embd)
         self.tgt_emb = nn.Embedding(vocab_size + 1, n_embd)
         self.src_pos = nn.Embedding(512, n_embd)
@@ -45,13 +42,13 @@ class MaskedCanvas(nn.Module):
         h = self.dec(tgt_h, src_h)
         return self.out(h)
 
-    def loss(self, src: torch.Tensor, tgt: torch.Tensor, generator=None) -> torch.Tensor:
+    def loss(self, src: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
         if tgt.shape[1] != self.k_canvas:
             raise ValueError("training targets must match the canvas length")
         b, k = tgt.shape
         # mask ratio uniform in (0, 1], at least one position
-        u = torch.rand(b, 1, device=tgt.device, generator=generator)
-        mask = torch.rand(b, k, device=tgt.device, generator=generator) < u.clamp_min(1.0 / k)
+        u = torch.rand(b, 1, device=tgt.device)
+        mask = torch.rand(b, k, device=tgt.device) < u.clamp_min(1.0 / k)
         empty = ~mask.any(dim=1)
         if empty.any():
             mask[empty, 0] = True
@@ -124,10 +121,12 @@ class IndexSeq2Seq(nn.Module):
         out = self.dec(h, mem, tgt_mask=causal)
         return self.out(out)
 
-    def loss(self, src: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
+    def teacher_forced_logits(self, src: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
         bos = torch.full((tgt.shape[0], 1), self.bos, device=tgt.device, dtype=torch.long)
-        tgt_in = torch.cat([bos, tgt[:, :-1]], dim=1)
-        logits = self.logits(src, tgt_in, tgt.shape[1])
+        return self.logits(src, torch.cat([bos, tgt[:, :-1]], dim=1), tgt.shape[1])
+
+    def loss(self, src: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
+        logits = self.teacher_forced_logits(src, tgt)
         return F.cross_entropy(logits.reshape(-1, self.vocab_size), tgt.reshape(-1))
 
     @torch.no_grad()

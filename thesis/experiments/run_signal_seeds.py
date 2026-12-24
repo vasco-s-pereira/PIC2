@@ -41,8 +41,6 @@ def seed_summary(result: dict) -> dict:
         "signal_content": mean_key(diff, "content_acc"),
         "signal_exact": mean_key(diff, "exact"),
         "signal_token": mean_key(diff, "token_acc"),
-        "signal_content_k40": mean_key(diff, "content_acc", lambda r: r["k_tgt"] == 40),
-        "signal_exact_k40": mean_key(diff, "exact", lambda r: r["k_tgt"] == 40),
         "signal_boundary_frac_k40": mean_key(diff, "boundary_error_frac", lambda r: r["k_tgt"] == 40),
         "signal_mean_errors_k40": mean_key(diff, "mean_errors", lambda r: r["k_tgt"] == 40),
         "masked_content": mean_key(masked, "content_acc"),
@@ -104,7 +102,7 @@ def aggregate(summaries: list[dict]) -> dict:
     return {k: spread([s[k] for s in summaries]) for k in keys}
 
 
-def run_group(configs, seeds, tag):
+def run_group(configs, seeds):
     grouped = {}
     for config in configs:
         summaries = []
@@ -112,7 +110,7 @@ def run_group(configs, seeds, tag):
         task = base["task"]
         suffix = "_length" if base.get("length_from_content") else ""
         for seed in seeds:
-            out_dir = f"runs/signal_{task}{suffix}_s{seed}{tag}"
+            out_dir = f"runs/signal_{task}{suffix}_s{seed}"
             cfg = load_cfg(str(ROOT / config), [f"seed={seed}", f"out_dir={out_dir}"])
             print(f"=== {config} seed {seed} -> {out_dir}")
             result = run(cfg)
@@ -135,9 +133,9 @@ def main():
         result = run(cfg)
         report["boundary_fix"] = seed_summary(result)
     else:
-        report["main"] = run_group(CONFIGS, args.seeds, "")
+        report["main"] = run_group(CONFIGS, args.seeds)
         if args.length:
-            report["length"] = run_group(LENGTH_CONFIGS, args.seeds, "")
+            report["length"] = run_group(LENGTH_CONFIGS, args.seeds)
     out = ROOT / "experiments" / "out" / "signal_seeds.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     # Merge with an existing report so the boundary run does not erase the main table.

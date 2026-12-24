@@ -7,8 +7,6 @@ of the latent, so one signal can be rendered at several lengths.
 """
 from __future__ import annotations
 
-import math
-
 import torch
 import torch.nn as nn
 
@@ -27,8 +25,8 @@ def resample_states(states: torch.Tensor, n_times: int) -> torch.Tensor:
     B, K, d = states.shape
     if K == n_times:
         return states
-    t_src = torch.arange(K, device=states.device, dtype=states.dtype) / K
-    t_dst = torch.arange(n_times, device=states.device, dtype=states.dtype) / n_times
+    t_src = time_grid(K, device=states.device, dtype=states.dtype)
+    t_dst = time_grid(n_times, device=states.device, dtype=states.dtype)
     idx = torch.searchsorted(t_src, t_dst).clamp(1, K - 1)
     t0 = t_src[idx - 1]
     t1 = t_src[idx]
@@ -44,9 +42,6 @@ class SignalCodec(nn.Module):
                  dropout: float = 0.0, fit_grid: int | None = None,
                  density: str = "query"):
         super().__init__()
-        self.vocab_size = vocab_size
-        self.n_embd = n_embd
-        self.n_basis = n_basis
         self.fit_grid = None if fit_grid in (None, 0) else int(fit_grid)
         self.tok_emb = nn.Embedding(vocab_size, n_embd)
         self.pos = TimeEncoding(n_embd, n_freqs=16, max_freq=32.0)
@@ -102,9 +97,8 @@ class SignalCodec(nn.Module):
     def decode(self, coef: torch.Tensor, K: int) -> torch.Tensor:
         return self.decode_logits(coef, K).argmax(dim=-1)
 
-    def reconstruct_logits(self, tokens: torch.Tensor, K_out: int | None = None) -> torch.Tensor:
-        K_out = tokens.shape[1] if K_out is None else K_out
-        return self.decode_logits(self.encode(tokens), K_out)
+    def reconstruct_logits(self, tokens: torch.Tensor) -> torch.Tensor:
+        return self.decode_logits(self.encode(tokens), tokens.shape[1])
 
 
 class _AttnCfg:
@@ -115,5 +109,3 @@ class _AttnCfg:
         self.density = density
         self.bias = True
         self.init_var = 0.01
-        # Block / MLP read these
-        self.n_layer = 1
