@@ -19,9 +19,7 @@ from train_signal import draw_pair, load_cfg, train_index  # noqa: E402
 
 @torch.no_grad()
 def teacher_forced_accuracy(model, src, tgt):
-    bos = torch.full((tgt.shape[0], 1), model.bos, device=tgt.device, dtype=torch.long)
-    tgt_in = torch.cat([bos, tgt[:, :-1]], dim=1)
-    pred = model.logits(src, tgt_in, tgt.shape[1]).argmax(-1)
+    pred = model.teacher_forced_logits(src, tgt).argmax(-1)
     return token_accuracy(pred, tgt), content_accuracy(pred, tgt), exact_match(pred, tgt)
 
 

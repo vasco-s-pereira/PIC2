@@ -62,12 +62,10 @@ def score(pred, tgt) -> dict:
 def load(ckpt_path: str, device):
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     cfg = ckpt["config"]
-    codec_kw = {}
-    if cfg.get("fit_grid"):
-        codec_kw["fit_grid"] = cfg.get("fit_grid")
     codec = SignalCodec(cfg["vocab_size"], cfg["n_embd"], cfg["n_basis"],
                         cfg["n_layer"], cfg["n_head"],
-                        density=cfg.get("codec_density", "query"), **codec_kw).to(device)
+                        fit_grid=cfg.get("fit_grid"),
+                        density=cfg.get("codec_density", "query")).to(device)
     codec.load_state_dict(ckpt["codec"])
     denoiser = CoeffDenoiser(cfg["n_basis"], cfg["n_embd"], n_layer=3, n_head=cfg["n_head"],
                              attention=cfg.get("denoiser_attention", "discrete")).to(device)
@@ -88,33 +86,7 @@ def one_step(codec, denoiser, diffusion, src_coef, tgt_coef, k_tgt, t_index, tgt
     row["alpha_bar"] = float(diffusion.alpha_bar[t_index])
     row["mse"] = torch.mean((x0 - tgt_coef) ** 2).item()
     row["k_tgt"] = k_tgt
-    return row, x0
-
-
-@torch.no_grad()
-def sample_with_trace(diffusion, denoiser, source, trace_steps):
-    """Ancestral sampling that also decodes the current x0 prediction at selected steps."""
-    B, Nb, d = source.shape
-    x = torch.randn(B, Nb, d, device=source.device)
-    traced = {}
-    for step in reversed(range(diffusion.steps)):
-        t = torch.full((B,), step, device=source.device, dtype=torch.long)
-        x0 = denoiser(x, t, source).clamp(-8, 8)
-        if step in trace_steps:
-            traced[step] = x0
-        if step == 0:
-            x = x0
-            break
-        abar_t = diffusion.alpha_bar[step]
-        abar_prev = diffusion.alpha_bar[step - 1]
-        alpha = abar_t / abar_prev
-        beta = 1 - alpha
-        mean = (abar_prev.sqrt() * beta / (1 - abar_t)) * x0 + (alpha.sqrt() * (1 - abar_prev) / (1 - abar_t)) * x
-        var = (1 - abar_prev) / (1 - abar_t) * beta
-        noise = torch.randn(x.shape, device=x.device)
-        x = mean + var.clamp_min(0).sqrt() * noise
-    traced[0] = x
-    return x, traced
+    return row
 
 
 def per_basis_mse(a, b):
@@ -186,7 +158,7 @@ def run(ckpt: str, n: int, seed: int, k_src: int) -> dict:
         tgt_coef = codes[k]
         use_noise = noise if noise.shape == tgt_coef.shape else torch.randn_like(tgt_coef)
         for t_index in (0, 5, 10, 20, 30, diffusion.steps - 1):
-            row, _ = one_step(codec, denoiser, diffusion, src_coef, tgt_coef, k, t_index, tgt, use_noise)
+            row = one_step(codec, denoiser, diffusion, src_coef, tgt_coef, k, t_index, tgt, use_noise)
             report["one_step"].append(row)
 
     # Second pass at t=0: does the denoiser leave a clean code alone?
@@ -203,8 +175,10 @@ def run(ckpt: str, n: int, seed: int, k_src: int) -> dict:
     }
     report["identity"]["first_pass"]["mse_to_true"] = report["identity"]["mse_first_to_true"]
 
-    sample, traced = sample_with_trace(diffusion, denoiser, src_coef, {39, 30, 20, 10, 5, 0})
-    for step, x0 in traced.items():
+    trace = {}
+    sample = sample_coefficients(diffusion, denoiser, src_coef, trace=trace)
+    for step in (s for s in (39, 30, 20, 10, 5, 0) if s in trace):
+        x0 = trace[step]
         for k in (16, 32, 40):
             tgt = task.render_tgt(latent, k).to(device)
             row = score(codec.decode(x0, k), tgt)

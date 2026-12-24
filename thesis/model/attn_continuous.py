@@ -81,7 +81,7 @@ class ContinuousSelfAttention(nn.Module):
         if self.density not in DENSITIES:
             raise ValueError(f"density must be one of {DENSITIES}, got {self.density!r}")
         assert cfg.n_embd % cfg.n_head == 0
-        self.n_head, self.n_embd = cfg.n_head, cfg.n_embd
+        self.n_head = cfg.n_head
         dh = cfg.n_embd // cfg.n_head
         self.basis = basis
         self.q = nn.Linear(cfg.n_embd, cfg.n_embd, bias=cfg.bias)

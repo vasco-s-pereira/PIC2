@@ -3,6 +3,7 @@
     .venv/bin/python explainer/make_figures.py
 """
 import csv
+import json
 import math
 import shutil
 import sys
@@ -392,17 +393,14 @@ def fig_signal_diffusion():
 
 # ---------------------------------------------------------------------------- query vs keys
 def _run_scores(run_dir):
-    import json
     d = json.loads((ROOT / "runs" / run_dir / "results.json").read_text())
     rows = d["diffusion"]
     mean = lambda key, ks: float(np.mean([r[key] for r in rows if r["k_tgt"] in ks]))
-    return {"exact": mean("exact", (16, 24, 32, 40)), "exact40": mean("exact", (40,)),
-            "loss": d["stats"]["diffusion_loss"]}
+    return {"exact": mean("exact", (16, 24, 32, 40)), "exact40": mean("exact", (40,))}
 
 
 def fig_keys_vs_query():
     """Per-seed exact match of the GPU runs, query-only density against infinity-former keys."""
-    import json
     tasks = ("reverse", "stretch", "motif")
     fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.6), gridspec_kw={"width_ratios": [1, 1, 1.15]})
     for ax, metric, title in ((axes[0], "exact", "Exact match, mean over lengths 16-40"),
@@ -423,7 +421,7 @@ def fig_keys_vs_query():
     names = (("discrete", "softmax", "#1f77b4"), ("query", "continuous,\nquery only", "#ff7f0e"),
              ("keys", "continuous,\nkeys", "#2a9d59"))
     ax = axes[2]
-    for i, (key, label, colour) in enumerate(names):
+    for i, (key, _, colour) in enumerate(names):
         for j, heads in enumerate((1, 4)):
             vals = look[f"{key}/heads{heads}"]["acc_k32"]
             x = i + (j - 0.5) * 0.36
