@@ -113,8 +113,17 @@ def main():
     A("--load", default="", help="saved signal model: skip training, compare samplers")
     A("--density", default="query", choices=["query", "keys", "none"], help="codec attention density")
     A("--dropout", type=float, default=0.0, help="dropout in the denoiser and the baselines (not the codec)")
+    A("--precond", type=int, default=0, help="1: skip connection scaled by the noise level (Karras et al. 2022)")
+    A("--ce_weight", type=float, default=1.0, help="weight of the token cross-entropy next to the coefficient error")
+    A("--codec_layers", type=int, default=2, help="continuous-attention layers in the codec")
+    A("--sweep", type=int, default=1, help="0: skip the noise sweep")
+    A("--cfg_drop", type=float, default=0.0, help="training: drop the source with this probability (classifier-free guidance)")
     A("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     A("--out", default="runs/text_pilot"); a = p.parse_args()
+    if a.load:   # the architecture comes from the checkpoint, not from the command line
+        old = torch.load(a.load, map_location="cpu")["args"]
+        for k in ("nb", "d", "norm", "sc", "shift", "T", "srcmem", "density", "precond", "codec_layers", "cfg_drop"):
+            if k in old: setattr(a, k, old[k])
     torch.manual_seed(a.seed)
     if a.device != "cpu": torch.set_default_device(a.device)
     print("device", a.device, flush=True)
@@ -124,7 +133,7 @@ def main():
     print({k: len(v) for k, v in data.items()}, "vocab", V, "mean target length", sum(L) / len(L), flush=True)
     res = dict(vars(a))
     if a.model == "signal":
-        c = SignalCodec(V, a.d, a.nb, 2, 4, density=a.density)
+        c = SignalCodec(V, a.d, a.nb, a.codec_layers, 4, density=a.density)
         def lc():
             s, t = next(it); l = ce(c.reconstruct_logits(t), t)
             return l if a.task == "copy" else l + ce(c.reconstruct_logits(s), s)
@@ -147,12 +156,24 @@ def main():
             set_dropout(dn, a.dropout); set_dropout(srcenc, a.dropout)
             cur = {}
             def net(xt, k, srcc, prev=None):
+                if not a.precond: return raw(xt, k, srcc, prev)
+                # x0 = skip * xt + out * F. At low noise the input passes through; at pure noise F predicts x0.
+                skip, out = scales(k)
+                return skip * xt + out * raw(xt, k, srcc, prev)
+            def scales(k):
+                ab = df.alpha_bar[k][:, None, None]; v = ab * var0 + 1 - ab
+                return ab.sqrt() * var0 / v, (var0 * (1 - ab) / v).sqrt()
+            def raw(xt, k, srcc, prev=None):
                 if a.sc: xt = xt + sc_in(torch.zeros_like(xt) if prev is None else prev)
+                keep = cur.get("keep")
+                if keep is not None: srcc = srcc * keep[:, None, None]
                 if not a.srcmem: return dn(xt, k, srcc)
                 # CoeffDenoiser internals, with token states appended to the cross-attention memory
                 pos = dn.pos(dn.centers.to(dtype=xt.dtype))[None]; src = dn.src_in(srcc) + pos
                 tgt = dn.fuse(torch.cat([dn.tgt_in(xt), src], -1)) + pos + dn._time(k)[:, None]
-                toks = cur["src"]; mem = srcenc["enc"](srcenc["emb"](toks) + srcenc["pos"](torch.arange(toks.shape[1]))[None])
+                toks = cur["src"]; e = srcenc["emb"](toks)
+                if keep is not None: e = e * keep[:, None, None]
+                mem = srcenc["enc"](e + srcenc["pos"](torch.arange(toks.shape[1]))[None])
                 return dn.out(dn.dec(tgt, torch.cat([src, mem], 1)))
             @torch.no_grad()
             def sample(srcc, start=None, k0=None):
@@ -166,6 +187,7 @@ def main():
                     x = mean + ((1 - ap) / (1 - at) * be).clamp_min(0).sqrt() * torch.randn_like(x)
             m, sd = (B.mean(0), B.std(0).clamp_min(1e-4)) if a.norm else (0., 1.)
             if a.norm: [q.requires_grad_(False) for q in c.parameters()]
+            var0 = 1.0 if a.norm else B.var().item()
             def enc(x, is_src=False):
                 if is_src: cur["src"] = x
                 return (c.encode(x) - m) / sd
@@ -176,8 +198,12 @@ def main():
                 k = (df.steps * torch.rand(len(s)) ** a.tskew).long().clamp(max=df.steps - 1); xt = df.q_sample(x0, k, torch.randn_like(x0)); prev = None
                 if a.sc and random.random() < 0.5:
                     with torch.no_grad(): prev = net(xt, k, sc)
-                h = net(xt, k, sc, prev)
-                l = F.mse_loss(h, x0) + ce(dec(h, t.shape[1]), t)
+                if a.cfg_drop: cur["keep"] = (torch.rand(len(s)) >= a.cfg_drop).float()
+                h = net(xt, k, sc, prev); cur.pop("keep", None)
+                if a.precond:   # unit weight on F's own error, capped so that low noise does not dominate
+                    w = (1 / scales(k)[1] ** 2).clamp(max=5.0); mse = (w * (h - x0) ** 2).mean()
+                else: mse = F.mse_loss(h, x0)
+                l = mse + (a.ce_weight * ce(dec(h, t.shape[1]), t) if a.ce_weight else 0.0)
                 return l if a.norm else l + ce(c.reconstruct_logits(s), s) + ce(c.reconstruct_logits(t), t)
             if a.load:
                 dn.load_state_dict(ck["dn"]); sc_in.load_state_dict(ck["sc_in"]); ck.get("srcenc") and srcenc.load_state_dict(ck["srcenc"]); srcenc.eval(); df.alpha_bar.copy_(ck["alpha_bar"])
@@ -185,15 +211,22 @@ def main():
                 [q.requires_grad_(False) for q in list(dn.parameters()) + list(sc_in.parameters())]
                 dn.eval(); c.eval()
                 @torch.no_grad()
-                def samp(srcc, K, eta=1.0, snap=False, every=1):
+                def guided(x, q, srcc, prev, w):
+                    x0 = net(x, q, srcc, prev)
+                    if w == 1.0: return x0
+                    cur["keep"] = torch.zeros(len(x)); x0n = net(x, q, srcc, prev); cur.pop("keep")
+                    return x0n + w * (x0 - x0n)
+                def samp(srcc, K, eta=1.0, snap=False, every=1, renoise=False, w=1.0):
                     """eta 1: ancestral-like DDIM; 0: deterministic. snap: re-encode the argmax tokens of x0 (Diffusion-LM clamping)."""
                     x = torch.randn_like(srcc); prev = None; steps = list(reversed(range(0, df.steps, every)))
                     for i, step in enumerate(steps):
-                        q = torch.full((len(x),), step); x0 = net(x, q, srcc, prev).clamp(-8, 8)
+                        q = torch.full((len(x),), step); x0 = guided(x, q, srcc, prev, w).clamp(-8, 8)
                         if snap: x0 = enc(dec(x0, K).argmax(-1))
                         prev = x0
                         if i == len(steps) - 1: return x0
                         at = df.alpha_bar[step]; ap = df.alpha_bar[steps[i + 1]]
+                        if renoise:   # re-noise the prediction: the next input matches what training saw
+                            x = ap.sqrt() * x0 + (1 - ap).sqrt() * torch.randn_like(x); continue
                         eps = (x - at.sqrt() * x0) / (1 - at).sqrt()
                         sig = eta * ((1 - ap) / (1 - at) * (1 - at / ap)).clamp_min(0).sqrt()
                         x = ap.sqrt() * x0 + (1 - ap - sig ** 2).clamp_min(0).sqrt() * eps + sig * torch.randn_like(x)
@@ -214,7 +247,8 @@ def main():
                     json.dump(res, open(Path(a.out) / f"ablation_{Path(a.load).stem}.json", "w"), indent=1); return
                 res["samplers"] = {}
                 for name, kw in [("ddim_eta1", dict(eta=1.0)), ("ddim_eta0", dict(eta=0.0)), ("snap_eta1", dict(eta=1.0, snap=True)),
-                                 ("snap_eta0", dict(eta=0.0, snap=True)), ("snap_eta0_10steps", dict(eta=0.0, snap=True, every=max(1, df.steps // 10)))]:
+                                 ("snap_eta0", dict(eta=0.0, snap=True)), ("snap_eta0_10steps", dict(eta=0.0, snap=True, every=max(1, df.steps // 10))),
+                                 ("renoise_snap", dict(renoise=True, snap=True))] + ([(f"renoise_snap_cfg{w}", dict(renoise=True, snap=True, w=w)) for w in (1.5, 2.0, 3.0)] if a.cfg_drop else []):
                     t0 = time.time(); torch.manual_seed(0)
                     r, (S, R, H) = score(tok, te, lambda s, t, kw=kw: dec(samp(enc(s, True), t.shape[1], **kw), t.shape[1]).argmax(-1))
                     r["examples"] = [(S[i], R[i], H[i]) for i in (0, 1, 2, 3)]; res["samplers"][name] = r
@@ -234,7 +268,7 @@ def main():
             # Step 0: where along the noise levels does the model lose the sentence?
             # one_step: predict x0 once from the noised truth. resume: sample down from it.
             res["noise_sweep"] = []
-            for f in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0):
+            for f in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0) if a.sweep else ():
                 k = min(df.steps - 1, round(f * (df.steps - 1)))
                 o, _ = score(tok, te, lambda s, t, k=k: one(s, t, k))
                 @torch.no_grad()
@@ -268,4 +302,5 @@ def main():
     json.dump(res, open(f, "w"), indent=1, ensure_ascii=False); print(json.dumps({k: v for k, v in res.items() if k in ("one_step", "sampled", "noise_sweep", "examples")}, indent=1, ensure_ascii=False))
 
 
-main()
+if __name__ == "__main__":
+    main()
