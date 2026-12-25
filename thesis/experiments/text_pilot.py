@@ -2,8 +2,10 @@
 
     python experiments/text_pilot.py --data DIR --stage codec
     python experiments/text_pilot.py --data DIR --stage gen --task copy --model signal
+    python experiments/text_pilot.py --data data/ted_pt --splits train,dev,test --task pt   # English->Portuguese
 
-DIR holds the raw Multi30k task 1 files. Output length is given (the reference length) to
+DIR holds <split>.<lang> files: the raw Multi30k task 1 files, or the TED files from
+experiments/get_ted.py. Output length is given (the reference length) to
 every model, so scores measure generation and not length prediction.
 """
 import argparse, collections, json, math, random, sys, time
@@ -28,17 +30,21 @@ class VarCanvas(MaskedCanvas):
 
 
 def load(a):
+    """Read <split>.<lang> files. --task copy and rev use the source side only; any other
+    task names the target language (de for Multi30k, pt for TED), so --task pt reads *.pt."""
     rd = lambda n: [l.strip().lower() for l in open(Path(a.data) / n, encoding="utf8")]
-    raw = {s: (rd(f + ".en"), rd(f + ".de")) for s, f in
-           (("train", "train"), ("val", "val"), ("test", "test_2016_flickr"))}
+    tgt = a.src if a.task in ("copy", "rev") else a.task
+    names = a.splits.split(",")
+    if len(names) != 3: raise SystemExit("--splits needs three names: train,validation,test")
+    raw = {s: (rd(f"{f}.{a.src}"), rd(f"{f}.{tgt}")) for s, f in zip(("train", "val", "test"), names)}
     tok = Tokenizer(models.BPE()); tok.pre_tokenizer = pre_tokenizers.ByteLevel(); tok.decoder = decoders.ByteLevel()
     tok.train_from_iterator(raw["train"][0] + raw["train"][1],
                             BpeTrainer(vocab_size=a.vocab, show_progress=False,
                                                 initial_alphabet=pre_tokenizers.ByteLevel.alphabet()))
     data = {}
-    for s, (en, de) in raw.items():
-        S = [e.ids for e in tok.encode_batch(en)]
-        T = S if a.task == "copy" else [x[::-1] for x in S] if a.task == "rev" else [e.ids for e in tok.encode_batch(de)]
+    for s, (src, tgt) in raw.items():
+        S = [e.ids for e in tok.encode_batch(src)]
+        T = S if a.task == "copy" else [x[::-1] for x in S] if a.task == "rev" else [e.ids for e in tok.encode_batch(tgt)]
         data[s] = [(x, y) for x, y in zip(S, T) if 6 <= len(x) <= a.max_len and 6 <= len(y) <= a.max_len]
     return tok, data
 
@@ -99,7 +105,10 @@ def score(tok, bk, gen, n=None):
 
 def main():
     p = argparse.ArgumentParser(); A = p.add_argument
-    A("--data", required=True); A("--stage", default="gen"); A("--task", default="copy"); A("--model", default="signal")
+    A("--data", required=True); A("--stage", default="gen"); A("--model", default="signal")
+    A("--task", default="copy", help="copy, rev, or a target language: de (Multi30k), pt (TED)")
+    A("--src", default="en", help="source language file extension")
+    A("--splits", default="train,val,test_2016_flickr", help="file names of the train, validation and test splits")
     A("--vocab", type=int, default=2000); A("--max_len", type=int, default=24); A("--d", type=int, default=128)
     A("--nb", type=int, default=32); A("--steps", type=int, default=6000); A("--codec_steps", type=int, default=2000)
     A("--bs", type=int, default=64); A("--lr", type=float, default=1e-3); A("--seed", type=int, default=0)
