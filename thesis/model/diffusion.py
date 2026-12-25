@@ -12,7 +12,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .attn_continuous import ContinuousBasis, ContinuousCoeffAttention
-from .positional import TimeEncoding
+from .positional import TimeEncoding, basis_centers
 from .signal_codec import _AttnCfg
 
 
@@ -97,7 +97,7 @@ class CoeffDenoiser(nn.Module):
             )
             self.dec = nn.TransformerDecoder(layer, num_layers=n_layer)
         self.out = nn.Linear(n_embd, n_embd)
-        self.register_buffer("centers", torch.linspace(0, 1, n_basis), persistent=False)
+        self.register_buffer("centers", basis_centers(n_basis), persistent=False)
 
     def _time(self, t: torch.Tensor) -> torch.Tensor:
         # sinusoidal embedding of the diffusion step, then a small MLP

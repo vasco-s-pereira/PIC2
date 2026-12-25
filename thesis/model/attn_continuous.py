@@ -21,7 +21,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .positional import time_grid
+from .positional import LAYOUT, basis_centers, time_grid
 
 
 def gaussian_pdf(x: torch.Tensor, mean: torch.Tensor, var) -> torch.Tensor:
@@ -40,7 +40,7 @@ class ContinuousBasis(nn.Module):
         self.n_basis = n_basis
         self.sigma = float(sigma) if sigma is not None else 1.0 / n_basis
         self.ridge = float(ridge)
-        self.register_buffer("centers", torch.linspace(0, 1, n_basis), persistent=False)
+        self.register_buffer("centers", basis_centers(n_basis), persistent=False)
         self._G_cache: dict = {}
 
     def psi(self, t: torch.Tensor) -> torch.Tensor:
@@ -49,7 +49,7 @@ class ContinuousBasis(nn.Module):
 
     def G(self, K: int, device, dtype) -> torch.Tensor:
         """G_K = (F F^T + lambda I)^{-1} F, (N_b, K); depends only on K."""
-        key = (K, str(device), dtype)
+        key = (K, str(device), dtype, LAYOUT["centred"])
         if key not in self._G_cache:
             t = time_grid(K, device=device, dtype=torch.float64)
             Fm = self.psi(t).T                                            # (N_b, K)

@@ -1,0 +1,20 @@
+task motif  device cpu  vocab 6  seed 2
+  codec    0  loss 3.5906  K 16->16
+  codec  200  loss 0.3721  K 32->16
+  codec  400  loss 0.0124  K 24->24
+  diff     0  loss 17.7259  x0_mse 0.8500  K 16->24
+  diff   200  loss 1.6385  x0_mse 0.4523  K 32->16
+  diff   400  loss 0.9595  x0_mse 0.3088  K 24->32
+  diff   600  loss 0.7480  x0_mse 0.3529  K 16->24
+  diff   800  loss 0.7003  x0_mse 0.2999  K 32->16
+  diff  1000  loss 0.6954  x0_mse 0.2208  K 24->32
+  diff  1200  loss 0.6293  x0_mse 0.2670  K 16->24
+  diff  1400  loss 0.5685  x0_mse 0.2228  K 32->16
+  diff  1600  loss 0.5233  x0_mse 0.1580  K 24->32
+  diff  1800  loss 0.5499  x0_mse 0.2066  K 16->24
+  diff  2000  loss 0.4742  x0_mse 0.1808  K 32->16
+  diff  2200  loss 0.4697  x0_mse 0.1362  K 24->32
+  diff  2400  loss 0.4963  x0_mse 0.1639  K 16->24
+  diff  2600  loss 0.4847  x0_mse 0.1848  K 32->16
+  diff  2800  loss 0.4953  x0_mse 0.1395  K 24->32
+wrote runs/attn_motif_centred_s2/results.json

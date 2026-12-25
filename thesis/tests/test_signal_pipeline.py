@@ -107,3 +107,17 @@ def test_denoiser_uses_the_source_and_every_parameter(attention):
     assert not torch.allclose(out, den(x, t, src + 1.0))
     out.square().mean().backward()
     assert all(p.grad is not None for p in den.parameters())
+
+
+def test_centred_layout_is_symmetric_and_default_unchanged():
+    from model.attn_continuous import ContinuousBasis
+    from model.positional import basis_centers, set_layout, time_grid
+    assert torch.allclose(time_grid(4), torch.tensor([0.0, 0.25, 0.5, 0.75]))
+    assert torch.allclose(basis_centers(3), torch.tensor([0.0, 0.5, 1.0]))
+    set_layout("centred")
+    try:
+        assert torch.allclose(time_grid(4), torch.tensor([0.125, 0.375, 0.625, 0.875]))
+        gain = ContinuousBasis(16).G(24, "cpu", torch.float64).norm(dim=1)
+        assert torch.allclose(gain[0], gain[-1])     # first and last coefficient equally determined
+    finally:
+        set_layout("left")

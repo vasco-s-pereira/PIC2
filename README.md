@@ -72,12 +72,21 @@ python experiments/run_signal_seeds.py --seeds 0 1 2 --length
 python experiments/diagnose_index.py
 python experiments/diagnose_sampling.py --ckpt runs/signal_motif_s0/model.pt
 python experiments/plot_signal.py
+python experiments/attention_ablation.py --seeds 0 1 2 --workers 2
+```
+
+Real-text pilot on Multi30k (needs `pip install "tokenizers<1.0" sacrebleu`):
+
+```bash
+cd thesis
+python experiments/run_text_density.py --densities query
+python experiments/text_pilot.py --data data/multi30k --task de --model masked --steps 60000
 ```
 
 Additional results are retained under `thesis/runs/` and `thesis/experiments/out/`.
 
 ## Thesis report
 
-The progress report source is in `thesis/report/report.tex`. The project also includes an illustrated explainer at [`thesis/explainer/index.html`](thesis/explainer/index.html).
+The current progress report is on Overleaf; `thesis/report/` holds an older copy of its source. The project also includes an illustrated explainer at [`thesis/explainer/index.html`](thesis/explainer/index.html).
 
 Detailed experimental notes and measurements are documented in [`thesis/README.md`](thesis/README.md).

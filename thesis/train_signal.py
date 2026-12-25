@@ -17,6 +17,7 @@ from data.seq_tasks import content_accuracy, exact_match, make_task, token_accur
 from model.baselines import IndexSeq2Seq, MaskedCanvas
 from model.diffusion import CoeffDenoiser, GaussianDiffusion, sample_coefficients
 from model.length_head import LengthHead
+from model.positional import set_layout
 from model.signal_codec import SignalCodec
 
 
@@ -428,13 +429,14 @@ def eval_index(model, task, cfg, device):
 def run(cfg: dict) -> dict:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(cfg["seed"])
+    set_layout(cfg.get("grid", "left"))
     task = make_cfg_task(cfg)
     out = Path(cfg["out_dir"])
     out.mkdir(parents=True, exist_ok=True)
     print(f"task {task.name}  device {device}  vocab {task.vocab_size}  seed {cfg['seed']}")
 
     codec = SignalCodec(task.vocab_size, cfg["n_embd"], cfg["n_basis"],
-                        cfg["n_layer"], cfg["n_head"],
+                        cfg.get("codec_layers", cfg["n_layer"]), cfg["n_head"],
                         fit_grid=cfg.get("fit_grid"),
                         density=cfg.get("codec_density", "query")).to(device)
     diffusion = GaussianDiffusion(cfg["diffusion_steps"]).to(device)

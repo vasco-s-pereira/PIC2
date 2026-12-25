@@ -16,9 +16,7 @@ from dataclasses import dataclass
 
 import torch
 
-
-def time_grid(K: int) -> torch.Tensor:
-    return torch.arange(K, dtype=torch.float32) / K
+from model.positional import time_grid  # noqa: F401  (one grid for data and model)
 
 
 @dataclass
