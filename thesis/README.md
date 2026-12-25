@@ -94,7 +94,7 @@ Phase 1 commands are unchanged, for example `python experiments/compare.py --con
 
 ## Real-text pilot (Multi30k)
 
-`experiments/text_pilot.py` trains the signal model and the two baselines on Multi30k: copy, reverse, or English→German (`--task de`). It reports codec reconstruction, a noise sweep, a source ablation and several samplers, scored with BLEU. `experiments/run_text_density.py` downloads the data and compares query-only and key-based codec attention. Both need `pip install "tokenizers<1.0" sacrebleu`.
+`experiments/text_pilot.py` trains the signal model and the two baselines on Multi30k: copy, reverse, or English→German (`--task de`). It reports codec reconstruction, a noise sweep, a source ablation and several samplers, scored with BLEU. `experiments/run_text_density.py` downloads the data and compares query-only and key-based codec attention. Both need `pip install "tokenizers<1.0" sacrebleu`. `--task` is copy, rev or a target language: `de` reads Multi30k, and `pt` with `--splits train,dev,test` reads the TED English–Portuguese corpus that `experiments/get_ted.py` downloads.
 
 English→German, 830 test sentences, one seed, every model given the reference length:
 
