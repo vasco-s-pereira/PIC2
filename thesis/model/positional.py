@@ -4,9 +4,28 @@ import torch
 import torch.nn as nn
 
 
+# Where tokens and basis functions sit on [0, 1]. "left" (the default): t_i = i/K and
+# centres from 0 to 1 inclusive, so no token sits at t = 1. "centred": t_i = (i + 1/2)/K
+# and c_j = (j + 1/2)/N_b, symmetric at both ends. One setting per process, set once.
+LAYOUT = {"centred": False}
+
+
+def set_layout(name: str) -> None:
+    if name not in ("left", "centred"):
+        raise ValueError(f"grid must be left or centred, got {name!r}")
+    LAYOUT["centred"] = name == "centred"
+
+
 def time_grid(K: int, device=None, dtype=torch.float32) -> torch.Tensor:
-    """t_i = i / K, the same grid the data generator uses."""
-    return torch.arange(K, device=device, dtype=dtype) / K
+    """Token times; the same grid the data generator uses."""
+    i = torch.arange(K, device=device, dtype=dtype)
+    return (i + 0.5) / K if LAYOUT["centred"] else i / K
+
+
+def basis_centers(n: int, device=None, dtype=torch.float32) -> torch.Tensor:
+    if LAYOUT["centred"]:
+        return (torch.arange(n, device=device, dtype=dtype) + 0.5) / n
+    return torch.linspace(0, 1, n, device=device, dtype=dtype)
 
 
 class TimeEncoding(nn.Module):

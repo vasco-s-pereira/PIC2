@@ -48,9 +48,9 @@ def main():
         for d in a.densities:
             tag = f"_{a.steps}"; do = f"_do{a.dropout}" if a.dropout else ""
             run(common + ["--density", d, "--seed", str(seed), "--steps", str(a.steps), "--tag", tag])
-            model = ROOT / a.out / f"model_de_{d}_nb32_norm1_sc0_shift1.0_T40{tag}{do}.pt"
+            model = ROOT / a.out / f"model_de_{d}_nb32_norm1_T40{tag}{do}.pt"
             run(common + ["--density", d, "--seed", str(seed), "--load", str(model)])
-            g = json.load(open(ROOT / a.out / f"gen_de_signal_{d}_nb32_norm1_sc0_shift1.0_T40{tag}{do}_s{seed}.json"))
+            g = json.load(open(ROOT / a.out / f"gen_de_signal_{d}_nb32_norm1_T40{tag}{do}_s{seed}.json"))
             s = json.load(open(ROOT / a.out / f"samplers_{model.stem}.json"))
             rows.append((d, seed, g["codec"]["bleu"], g["sampled"]["bleu"], s["samplers"]["snap_eta0"]["bleu"],
                          s["source_ablation"][-1]["right"], s["source_ablation"][-1]["shuffled"]))

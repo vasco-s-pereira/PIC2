@@ -8,7 +8,7 @@ This directory holds the thesis code. The Phase 1 classifier is unchanged: it co
 
 The claim this code is built to test is narrow. Continuous diffusion for text, continuous-time noising clocks, function-space diffusion, and variable-length generation by blocks or edits are already published. What is implemented here is the stack that was still open: continuous-attention signals, diffusion of that signal, and a readout whose length is not fixed before denoising. Nearest published neighbors, which this code does not claim to replace, are LD4LG, Diffusion-LM, DiffuSeq, masked diffusion (MDLM, LLaDA, BD3-LM), and edit models (DiffusER, Edit Flows).
 
-The illustrated write-up is [`explainer/index.html`](explainer/index.html).
+The illustrated write-up is [`explainer/index.html`](explainer/index.html). The LaTeX in `report/` is an older copy: the current report is on Overleaf.
 
 ## What each new part does
 
@@ -66,6 +66,48 @@ From `thesis/`, using the existing virtual environment:
 Each training command writes `runs/<out_dir>/results.json` and `model.pt`. The runs reported below used an RTX 5060 laptop GPU. One reverse seed on the current setup, including four masked canvases and 4000 index steps, took about 5 minutes.
 
 Phase 1 commands are unchanged, for example `python experiments/compare.py --config configs/position_only.yaml`.
+
+## Ablations of the signal pipeline (December 2026)
+
+`experiments/attention_ablation.py` trains each variant on motif and reverse, seeds 0, 1 and 2, on CPU, with the current recipe (reconstruction loss and auxiliary readout) and without baselines. Scores are means over lengths 16, 24, 32 and 40, and at length 40 alone, plus or minus the sample standard deviation over seeds. Source: `experiments/out/attention_ablation.json`.
+
+| Task | Variant | Content | Exact | Content at 40 | Exact at 40 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| motif | query (default) | 0.933 ± 0.013 | 0.422 ± 0.078 | 0.899 ± 0.016 | 0.065 ± 0.025 |
+| motif | keys | 0.948 ± 0.008 | 0.468 ± 0.014 | 0.916 ± 0.011 | 0.076 ± 0.013 |
+| motif | codec attention off (`none`) | 0.935 ± 0.021 | 0.427 ± 0.037 | 0.901 ± 0.023 | 0.064 ± 0.009 |
+| motif | no codec layers | 0.919 ± 0.009 | 0.433 ± 0.016 | 0.884 ± 0.010 | 0.064 ± 0.011 |
+| motif | continuous denoiser | 0.943 ± 0.018 | 0.456 ± 0.010 | 0.912 ± 0.022 | 0.078 ± 0.013 |
+| motif | keys and continuous denoiser | 0.937 ± 0.006 | 0.471 ± 0.022 | 0.904 ± 0.010 | 0.078 ± 0.010 |
+| motif | centred grid and basis | 0.921 ± 0.008 | 0.326 ± 0.011 | 0.915 ± 0.010 | 0.061 ± 0.007 |
+| reverse | query (default) | 0.934 ± 0.014 | 0.446 ± 0.029 | 0.903 ± 0.015 | 0.082 ± 0.013 |
+| reverse | keys | 0.933 ± 0.021 | 0.437 ± 0.019 | 0.900 ± 0.019 | 0.074 ± 0.008 |
+| reverse | codec attention off (`none`) | 0.923 ± 0.014 | 0.367 ± 0.048 | 0.892 ± 0.014 | 0.054 ± 0.003 |
+| reverse | no codec layers | 0.726 ± 0.173 | 0.341 ± 0.072 | 0.700 ± 0.169 | 0.051 ± 0.014 |
+| reverse | continuous denoiser | 0.932 ± 0.018 | 0.352 ± 0.070 | 0.904 ± 0.016 | 0.055 ± 0.015 |
+| reverse | keys and continuous denoiser | 0.939 ± 0.014 | 0.385 ± 0.026 | 0.911 ± 0.014 | 0.063 ± 0.006 |
+| reverse | centred grid and basis | 0.908 ± 0.018 | 0.314 ± 0.025 | 0.902 ± 0.018 | 0.062 ± 0.003 |
+
+- **Continuous attention in the denoiser** (`denoiser_attention=continuous`) does not help. On motif it is within seed noise of the softmax denoiser; on reverse, exact match falls from 0.446 to 0.352 and length-40 exact match from 0.082 to 0.055.
+- **Codec layers matter on reverse.** Without any codec layers (`codec_layers=0`), two of the three reverse seeds train poorly (content 0.626, 0.926 and 0.626). On motif the effect is small. The real-text pilot points the other way (below), so the effect depends on the task.
+- **The centred layout** (`grid=centred`: tokens at (i + 1/2)/K, centres at (j + 1/2)/N_b) makes the first and last coefficients equally well determined, but it does not close the length-40 gap and lowers exact match at the training lengths (motif 0.326 against 0.422). The centred grid also moves where motif events land on the token grid, so the task is not identical to the default.
+
+## Real-text pilot (Multi30k)
+
+`experiments/text_pilot.py` trains the signal model and the two baselines on Multi30k: copy, reverse, or English→German (`--task de`). It reports codec reconstruction, a noise sweep, a source ablation and several samplers, scored with BLEU. `experiments/run_text_density.py` downloads the data and compares query-only and key-based codec attention. Both need `pip install "tokenizers<1.0" sacrebleu`.
+
+English→German, 830 test sentences, one seed, every model given the reference length:
+
+| Setup | Steps | BLEU |
+| --- | ---: | ---: |
+| Codec on the true target coefficients | 4000 | 100.0 |
+| Signal model, token snapping (`--norm 1 --tskew 0.5 --srcmem 1`), GPU | 60000 | 12.4 |
+| Same, keys in the codec, GPU | 60000 | 12.3 |
+| Signal model, no codec layers, token loss weight 0.1, guidance 2.0 (`--codec_layers 0 --ce_weight 0.1 --cfg_drop 0.1`), re-noising sampler with snapping, CPU | 6000 | 11.4 |
+| Masked canvas, GPU | 60000 | 21.0 |
+| Index model, GPU | 60000 | 27.5 |
+
+The denoiser's single prediction from pure noise reaches about the same BLEU as the whole 40-step chain. Its predictions shrink towards the mean at high noise, and each posterior step builds on them, so the chain drifts from the inputs seen in training. Token snapping (re-encoding the argmax tokens of each prediction) and a re-noising sampler (noising each prediction afresh to the next level) both counter this. A noise-scaled skip connection and self-conditioning were tried and gave no gain; they were removed.
 
 ## Measured results
 

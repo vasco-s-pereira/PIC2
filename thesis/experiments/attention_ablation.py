@@ -1,4 +1,4 @@
-"""Does the form of the continuous attention matter in the signal pipeline?
+"""Does the form of the continuous attention, or the layout of the basis, matter in the signal pipeline?
 
     python experiments/attention_ablation.py --seeds 0 1 2 --workers 2
     python experiments/attention_ablation.py --summary
@@ -8,7 +8,10 @@ Four variants of the current recipe, trained and scored identically (baselines s
 - query:     codec density from the query alone (the runs reported before this option);
 - keys:      codec density from query-key scores, as in the infinity-former;
 - none:      codec without attention, only embedding, MLP blocks and ridge fit;
-- keys_cont: "keys" codec, and a denoiser with continuous instead of softmax attention.
+- keys_cont: "keys" codec, and a denoiser with continuous instead of softmax attention;
+- query_cont: "query" codec and the continuous denoiser, so that the denoiser alone changes;
+- centred:   "query", with tokens at (i + 1/2)/K and basis centres at (j + 1/2)/N_b;
+- no_layers: codec without any layers, only embedding, time encoding and ridge fit.
 """
 from __future__ import annotations
 
@@ -28,6 +31,9 @@ VARIANTS = {
     "keys": ["codec_density=keys", "denoiser_attention=discrete"],
     "none": ["codec_density=none", "denoiser_attention=discrete"],
     "keys_cont": ["codec_density=keys", "denoiser_attention=continuous"],
+    "query_cont": ["codec_density=query", "denoiser_attention=continuous"],
+    "centred": ["codec_density=query", "denoiser_attention=discrete", "grid=centred"],
+    "no_layers": ["codec_layers=0", "denoiser_attention=discrete"],
 }
 
 
