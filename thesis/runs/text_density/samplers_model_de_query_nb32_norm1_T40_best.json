@@ -1,0 +1,503 @@
+{
+ "data": "data/multi30k",
+ "stage": "gen",
+ "task": "de",
+ "model": "signal",
+ "vocab": 2000,
+ "max_len": 24,
+ "d": 128,
+ "nb": 32,
+ "steps": 6000,
+ "codec_steps": 2000,
+ "bs": 64,
+ "lr": 0.001,
+ "seed": 0,
+ "norm": 1,
+ "T": 40,
+ "tag": "",
+ "tskew": 1.0,
+ "srcmem": 1,
+ "load": "runs/text_density/model_de_query_nb32_norm1_T40_best.pt",
+ "density": "query",
+ "dropout": 0.0,
+ "ce_weight": 1.0,
+ "codec_layers": 0,
+ "sweep": 1,
+ "cfg_drop": 0.1,
+ "device": "cuda",
+ "out": "runs/text_density",
+ "codec": {
+  "n": 830,
+  "token": 1.0,
+  "exact": 1.0,
+  "bleu": 100.00000000000004,
+  "bleu_shuffled_refs": 1.1060999745766475,
+  "by_len": {
+   "6-12": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 207
+   },
+   "13-18": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 394
+   },
+   "19+": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 229
+   }
+  }
+ },
+ "coef_std": 0.07861209660768509,
+ "coef_absmax": 1.0685012340545654,
+ "source_ablation": [
+  {
+   "step": 16,
+   "snr": 1.563021183013916,
+   "right": 99.79253591786292,
+   "shuffled": 98.86114906702387
+  },
+  {
+   "step": 21,
+   "snr": 0.7132426500320435,
+   "right": 97.48752292859056,
+   "shuffled": 89.24043510240908
+  },
+  {
+   "step": 27,
+   "snr": 0.2548964023590088,
+   "right": 72.47091358715434,
+   "shuffled": 40.655519391085626
+  },
+  {
+   "step": 33,
+   "snr": 0.05670176073908806,
+   "right": 27.472369901422567,
+   "shuffled": 5.572690721264283
+  },
+  {
+   "step": 39,
+   "snr": 1.0000099791795947e-05,
+   "right": 15.298505604181022,
+   "shuffled": 2.668166695882013
+  }
+ ],
+ "samplers": {
+  "ddim_eta1": {
+   "n": 830,
+   "token": 0.2700314972727971,
+   "exact": 0.006024096385542169,
+   "bleu": 12.18521295583209,
+   "bleu_shuffled_refs": 0.2768563819421292,
+   "by_len": {
+    "6-12": {
+     "token": 0.405607476635514,
+     "exact": 0.024154589371980676,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.2826372903650115,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.1935349322210636,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzenleidkörper zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei, die wood hoch gehen"
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer dunkel männer in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einemungen."
+    ]
+   ]
+  },
+  "ddim_eta0": {
+   "n": 830,
+   "token": 0.2694937389567489,
+   "exact": 0.0024096385542168677,
+   "bleu": 12.085292684574508,
+   "bleu_shuffled_refs": 0.3479021289912844,
+   "by_len": {
+    "6-12": {
+     "token": 0.4158878504672897,
+     "exact": 0.00966183574879227,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.27622492601118054,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.19562043795620437,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " menschen sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer auflase."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer fußball in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen in einem baum."
+    ]
+   ]
+  },
+  "snap_eta1": {
+   "n": 830,
+   "token": 0.3145886148882231,
+   "exact": 0.00963855421686747,
+   "bleu": 16.45291990973289,
+   "bleu_shuffled_refs": 0.27223416424450547,
+   "by_len": {
+    "6-12": {
+     "token": 0.46214953271028036,
+     "exact": 0.03864734299516908,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.3280170996382769,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.23169968717413972,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieau hoch."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "snap_eta0": {
+   "n": 830,
+   "token": 0.3111315971421987,
+   "exact": 0.008433734939759036,
+   "bleu": 16.132052831035868,
+   "bleu_shuffled_refs": 0.36265352091201924,
+   "by_len": {
+    "6-12": {
+     "token": 0.46214953271028036,
+     "exact": 0.033816425120772944,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.3216047352844459,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.23044838373305526,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer aufedeck berg."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "snap_eta0_10steps": {
+   "n": 830,
+   "token": 0.2985326880233541,
+   "exact": 0.007228915662650603,
+   "bleu": 13.743368055938452,
+   "bleu_shuffled_refs": 0.28105092295047074,
+   "by_len": {
+    "6-12": {
+     "token": 0.44719626168224297,
+     "exact": 0.028985507246376812,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.31108188096021044,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.21626694473409802,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " menschen sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieau berg."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer die in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "renoise_snap": {
+   "n": 830,
+   "token": 0.31812245525082583,
+   "exact": 0.008433734939759036,
+   "bleu": 17.59211863933124,
+   "bleu_shuffled_refs": 0.3002401724323342,
+   "by_len": {
+    "6-12": {
+     "token": 0.4761682242990654,
+     "exact": 0.033816425120772944,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.33064781321933573,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.23169968717413972,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieau hoch."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "renoise_snap_cfg1.5": {
+   "n": 830,
+   "token": 0.3199661980487055,
+   "exact": 0.012048192771084338,
+   "bleu": 17.893307359508146,
+   "bleu_shuffled_refs": 0.2991581068222278,
+   "by_len": {
+    "6-12": {
+     "token": 0.4724299065420561,
+     "exact": 0.04830917874396135,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.3352515619861888,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.23253388946819603,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieau hoch."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "renoise_snap_cfg2.0": {
+   "n": 830,
+   "token": 0.31889068141660903,
+   "exact": 0.012048192771084338,
+   "bleu": 18.009981685408317,
+   "bleu_shuffled_refs": 0.3144936863921242,
+   "by_len": {
+    "6-12": {
+     "token": 0.4738317757009346,
+     "exact": 0.04830917874396135,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.3337717855968431,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.23086548488008343,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieedeck hoch."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  },
+  "renoise_snap_cfg3.0": {
+   "n": 830,
+   "token": 0.31635553506952446,
+   "exact": 0.01325301204819277,
+   "bleu": 17.757502367056457,
+   "bleu_shuffled_refs": 0.3806530168359724,
+   "by_len": {
+    "6-12": {
+     "token": 0.4672897196261682,
+     "exact": 0.05314009661835749,
+     "n": 207
+    },
+    "13-18": {
+     "token": 0.3326208484051299,
+     "exact": 0.0,
+     "n": 394
+    },
+    "19+": {
+     "token": 0.2283628779979145,
+     "exact": 0.0,
+     "n": 229
+    }
+   },
+   "examples": [
+    [
+     " people sit inside a train.",
+     " leute sitzen in einem zug.",
+     " leute sitzen in einem zug."
+    ],
+    [
+     " three men are walking up hill.",
+     " drei männer gehen bergauf.",
+     " drei männer dieot hoch."
+    ],
+    [
+     " two men wearing black in a city",
+     " zwei männer in schwarz in einer stadt",
+     " zwei männer männer, in stadt."
+    ],
+    [
+     " two dogs play by a tree.",
+     " zwei hunde spielen an einem baum.",
+     " zwei hunde spielen bei einem baum."
+    ]
+   ]
+  }
+ }
+}

@@ -1,0 +1,192 @@
+{
+ "data": "data/multi30k",
+ "stage": "gen",
+ "task": "de",
+ "model": "signal",
+ "vocab": 2000,
+ "max_len": 24,
+ "d": 128,
+ "nb": 32,
+ "steps": 60000,
+ "codec_steps": 2000,
+ "bs": 64,
+ "lr": 0.001,
+ "seed": 0,
+ "norm": 1,
+ "T": 200,
+ "tag": "_best",
+ "tskew": 0.5,
+ "srcmem": 1,
+ "load": "",
+ "density": "query",
+ "dropout": 0.0,
+ "ce_weight": 0.1,
+ "codec_layers": 0,
+ "sweep": 0,
+ "cfg_drop": 0.1,
+ "device": "cuda",
+ "out": "runs/text_density",
+ "codec": {
+  "n": 830,
+  "token": 1.0,
+  "exact": 1.0,
+  "bleu": 100.00000000000004,
+  "bleu_shuffled_refs": 1.1060999745766475,
+  "by_len": {
+   "6-12": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 207
+   },
+   "13-18": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 394
+   },
+   "19+": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 229
+   }
+  }
+ },
+ "coef_std": 0.0851222351193428,
+ "coef_absmax": 1.126381278038025,
+ "codec_after": {
+  "n": 830,
+  "token": 1.0,
+  "exact": 1.0,
+  "bleu": 100.00000000000004,
+  "bleu_shuffled_refs": 1.1060999745766475,
+  "by_len": {
+   "6-12": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 207
+   },
+   "13-18": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 394
+   },
+   "19+": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 229
+   }
+  }
+ },
+ "one_step": {
+  "n": 830,
+  "token": 0.9998463547668434,
+  "exact": 0.9975903614457832,
+  "bleu": 99.96426023114282,
+  "bleu_shuffled_refs": 1.1062505565656473,
+  "by_len": {
+   "6-12": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 207
+   },
+   "13-18": {
+    "token": 0.9998355804011838,
+    "exact": 0.9974619289340102,
+    "n": 394
+   },
+   "19+": {
+    "token": 0.9997914494264859,
+    "exact": 0.9956331877729258,
+    "n": 229
+   }
+  }
+ },
+ "noise_sweep": [],
+ "sampled": {
+  "n": 830,
+  "token": 0.26281017131443496,
+  "exact": 0.007228915662650603,
+  "bleu": 11.6583185124119,
+  "bleu_shuffled_refs": 0.3144600745722263,
+  "by_len": {
+   "6-12": {
+    "token": 0.4074766355140187,
+    "exact": 0.028985507246376812,
+    "n": 207
+   },
+   "13-18": {
+    "token": 0.2703058204537981,
+    "exact": 0.0,
+    "n": 394
+   },
+   "19+": {
+    "token": 0.18873826903023982,
+    "exact": 0.0,
+    "n": 229
+   }
+  }
+ },
+ "examples": [
+  [
+   " fans cheer as the band plays a song.",
+   " fans jubeln während die band ein lied spielt.",
+   " r kleine cheerplatz auf, band band spielt ein lie wet."
+  ],
+  [
+   " a black horse sticking its head through a fence trying to reach the grass.",
+   " ein schwarzes pferd steckt seinen kopf durch einen zaun und versucht, an das gras zu kommen.",
+   " ein schwarzen pferd dem,en und hundschuhä einendä sunternä aää sunund."
+  ],
+  [
+   " a man and two girls show off a fish while holding fishing poles in front of a body of water.",
+   " ein mann und zwei mädchen mit angelruten vor einem gewässer halten einen fisch hoch.",
+   " ein mann und zwei mädchenlcken on an und an undursen, und ein wasser wasser ein wasser."
+  ],
+  [
+   " a woman, wearing a yellow apron, is taking the lid off of a large pot.",
+   " eine frau in einer gelben schürze nimmt den deckel von einem großen topf.",
+   " eine frau mit einer gelben gelbengplatztenhngg dieung von einer großen großen sitz swing."
+  ],
+  [
+   " a man riding his bike up the ramp.",
+   " ein mann fährt sein fahrrad die rampe hoch.",
+   " ein mann fährt ein demig ger stst hoch."
+  ],
+  [
+   " an army officer is inspecting something.",
+   " ein armeeoffizier inspiziert etwas.",
+   " ein armee be renntittunguitigspiel aus etwas."
+  ],
+  [
+   " a man sitting on a bench under a large tree.",
+   " ein mann sitzt auf einer bank unter einem großen baum.",
+   " ein mann auf einer bank ih schwarzen einem unter baum."
+  ],
+  [
+   " a man wearing black and white stripes is trying to stop a horse.",
+   " ein mann in schwarz-weiß gestreifter kleidung versucht, ein pferd anzuhalten.",
+   " ein mann in schwarzer und weißer weißen sie brauner einemulhafen über einementsen."
+  ]
+ ],
+ "other_lengths": [
+  [
+   " three brown dogs are jumping up at the woman wearing blue.",
+   " a child wearing a yellow shirt is jumping up and down.",
+   " two women wearing tank tops are looking at the camera."
+  ],
+  [
+   " drei braune hunde in einer frauer blauenmer hoch.",
+   " ein kind mit einem hemd, springt einen undzenzen.",
+   " zwei frauen in arbeiterzenbtr schauen in die kamera."
+  ],
+  [
+   " drei braun a in einer frau blauen gre.",
+   " ein kind einem hemd springt einen undzen.",
+   " zwei frauen tankzenb stein in kamera."
+  ],
+  [
+   " drei braunee hunde in in frau frauer blauenis gre hoch.",
+   " ein kind mit mit einem hemd, springt springt einen und undzen..",
+   " zwei frauen in tank arbeiterzenb fall nä playing in die kamera.."
+  ]
+ ]
+}
