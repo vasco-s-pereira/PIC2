@@ -1,0 +1,505 @@
+{
+ "data": "data/ted_pt",
+ "stage": "gen",
+ "model": "signal",
+ "task": "pt",
+ "src": "en",
+ "splits": "train,dev,test",
+ "vocab": 2000,
+ "max_len": 24,
+ "d": 128,
+ "nb": 32,
+ "steps": 6000,
+ "codec_steps": 2000,
+ "bs": 64,
+ "lr": 0.001,
+ "seed": 0,
+ "norm": 1,
+ "T": 40,
+ "tag": "",
+ "tskew": 1.0,
+ "srcmem": 1,
+ "load": "runs/text_pt/model_pt_query_nb32_norm1_T40_best.pt",
+ "density": "query",
+ "dropout": 0.0,
+ "ce_weight": 1.0,
+ "codec_layers": 0,
+ "sweep": 1,
+ "cfg_drop": 0.1,
+ "device": "cuda",
+ "out": "runs/text_pt",
+ "codec": {
+  "n": 810,
+  "token": 1.0,
+  "exact": 1.0,
+  "bleu": 100.00000000000004,
+  "bleu_shuffled_refs": 0.5807605041796529,
+  "by_len": {
+   "6-12": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 253
+   },
+   "19+": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 248
+   },
+   "13-18": {
+    "token": 1.0,
+    "exact": 1.0,
+    "n": 309
+   }
+  }
+ },
+ "coef_std": 0.07962749898433685,
+ "coef_absmax": 1.0728355646133423,
+ "source_ablation": [
+  {
+   "step": 16,
+   "snr": 1.563021183013916,
+   "right": 99.92489320150906,
+   "shuffled": 99.93017987364344
+  },
+  {
+   "step": 21,
+   "snr": 0.7132426500320435,
+   "right": 98.78147403765988,
+   "shuffled": 98.40864433977004
+  },
+  {
+   "step": 27,
+   "snr": 0.2548964023590088,
+   "right": 79.65326829360056,
+   "shuffled": 64.10293722824541
+  },
+  {
+   "step": 33,
+   "snr": 0.05670176073908806,
+   "right": 22.088822089338738,
+   "shuffled": 7.724207158936614
+  },
+  {
+   "step": 39,
+   "snr": 1.0000099791795947e-05,
+   "right": 4.421187746339832,
+   "shuffled": 0.7788868616727636
+  }
+ ],
+ "samplers": {
+  "ddim_eta1": {
+   "n": 810,
+   "token": 0.1517324738114424,
+   "exact": 0.0012345679012345679,
+   "bleu": 2.5921601178789175,
+   "bleu_shuffled_refs": 0.10623329963205798,
+   "by_len": {
+    "6-12": {
+     "token": 0.23684210526315788,
+     "exact": 0.003952569169960474,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.10650546919976972,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.15775120620935598,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " f :tilular commun ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     "ir : quem a isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " já into welli aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu aindaix assim difícil ."
+    ]
+   ]
+  },
+  "ddim_eta0": {
+   "n": 810,
+   "token": 0.14456083803384367,
+   "exact": 0.0012345679012345679,
+   "bleu": 2.455861773168378,
+   "bleu_shuffled_refs": 0.27561413626654024,
+   "by_len": {
+    "6-12": {
+     "token": 0.22286184210526316,
+     "exact": 0.003952569169960474,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.1045864517367108,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.14831130690161526,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     "ica : bem showon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : é ? ? ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " 2 apenas hori aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu ainda . . difícil ."
+    ]
+   ]
+  },
+  "snap_eta1": {
+   "n": 810,
+   "token": 0.19653505237711522,
+   "exact": 0.003703703703703704,
+   "bleu": 5.272367293619058,
+   "bleu_shuffled_refs": 0.1708711358729747,
+   "by_len": {
+    "6-12": {
+     "token": 0.3013980263157895,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.14392630972941853,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.20054541640444723,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " f : bem adon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : quem ? isso ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " eu deái aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " ainda aindaa . difícil ."
+    ]
+   ]
+  },
+  "snap_eta0": {
+   "n": 810,
+   "token": 0.19637389202256245,
+   "exact": 0.0049382716049382715,
+   "bleu": 5.066978810881714,
+   "bleu_shuffled_refs": 0.27394607089072903,
+   "by_len": {
+    "6-12": {
+     "token": 0.29194078947368424,
+     "exact": 0.015810276679841896,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.14853195164075994,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.1999160897839312,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " f : bem adon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : é ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " só apenas sent que aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu ainda- . difícil ."
+    ]
+   ]
+  },
+  "snap_eta0_10steps": {
+   "n": 810,
+   "token": 0.18178887993553586,
+   "exact": 0.003703703703703704,
+   "bleu": 3.938608378121043,
+   "bleu_shuffled_refs": 0.1218148805981961,
+   "by_len": {
+    "6-12": {
+     "token": 0.2800164473684211,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.13433122241412396,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.18355359765051396,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " f : in adon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : é ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " but eu sent que aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continuope- . difícil ."
+    ]
+   ]
+  },
+  "renoise_snap": {
+   "n": 810,
+   "token": 0.1950846091861402,
+   "exact": 0.003703703703703704,
+   "bleu": 5.512731268022789,
+   "bleu_shuffled_refs": 0.1933265642128039,
+   "by_len": {
+    "6-12": {
+     "token": 0.29769736842105265,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.14431011322203033,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.19823788546255505,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " a : bem adon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : quem ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " eu apenas senti aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu aindaço . difícil ."
+    ]
+   ]
+  },
+  "renoise_snap_cfg1.5": {
+   "n": 810,
+   "token": 0.20290088638195003,
+   "exact": 0.003703703703703704,
+   "bleu": 6.05447764313869,
+   "bleu_shuffled_refs": 0.19278914123372123,
+   "by_len": {
+    "6-12": {
+     "token": 0.30386513157894735,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.15083477259643063,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.20830711139081184,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " a : bem adon ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : quem ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " eu apenas senti aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu ainda assim . difícil ."
+    ]
+   ]
+  },
+  "renoise_snap_cfg2.0": {
+   "n": 810,
+   "token": 0.2031426269137792,
+   "exact": 0.003703703703703704,
+   "bleu": 6.026105601948162,
+   "bleu_shuffled_refs": 0.1661754572848346,
+   "by_len": {
+    "6-12": {
+     "token": 0.3071546052631579,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.14853195164075994,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.20977554017201594,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " ad : bem adat ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " o : quem ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " eu apenas senti aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu ainda assim . difícil ."
+    ]
+   ]
+  },
+  "renoise_snap_cfg3.0": {
+   "n": 810,
+   "token": 0.19814665592264302,
+   "exact": 0.003703703703703704,
+   "bleu": 5.66789563257525,
+   "bleu_shuffled_refs": 0.1614200779533946,
+   "by_len": {
+    "6-12": {
+     "token": 0.30304276315789475,
+     "exact": 0.011857707509881422,
+     "n": 253
+    },
+    "19+": {
+     "token": 0.1445020149683362,
+     "exact": 0.0,
+     "n": 248
+    },
+    "13-18": {
+     "token": 0.20327249842668346,
+     "exact": 0.0,
+     "n": 309
+    }
+   },
+   "examples": [
+    [
+     " death : adam ?",
+     " morte : adam ?",
+     " ad : bem adat ?"
+    ],
+    [
+     " ao : who is this ?",
+     " ao : quem fala ?",
+     " da : quem ? isto ?"
+    ],
+    [
+     " i just sat there .",
+     " fiquei ali sentada",
+     " vamos apenas senti aqui ."
+    ],
+    [
+     " it 's still hard .",
+     " mesmo assim , é difícil .",
+     " continu ainda assim . difícil ."
+    ]
+   ]
+  }
+ }
+}

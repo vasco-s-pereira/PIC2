@@ -1,0 +1,97 @@
+{
+ "data": "data/ted_pt",
+ "stage": "gen",
+ "model": "index",
+ "task": "pt",
+ "src": "en",
+ "splits": "train,dev,test",
+ "vocab": 2000,
+ "max_len": 24,
+ "d": 128,
+ "nb": 32,
+ "steps": 60000,
+ "codec_steps": 2000,
+ "bs": 64,
+ "lr": 0.001,
+ "seed": 0,
+ "norm": 0,
+ "T": 40,
+ "tag": "",
+ "tskew": 1.0,
+ "srcmem": 0,
+ "load": "",
+ "density": "query",
+ "dropout": 0.0,
+ "ce_weight": 1.0,
+ "codec_layers": 2,
+ "sweep": 1,
+ "cfg_drop": 0.0,
+ "device": "cuda",
+ "out": "runs/text_pt",
+ "sampled": {
+  "n": 810,
+  "token": 0.17792103142626914,
+  "exact": 0.008641975308641974,
+  "bleu": 11.390503598924488,
+  "bleu_shuffled_refs": 0.31408708787245365,
+  "by_len": {
+   "6-12": {
+    "token": 0.2660361842105263,
+    "exact": 0.023715415019762844,
+    "n": 253
+   },
+   "19+": {
+    "token": 0.13778545384763002,
+    "exact": 0.0,
+    "n": 248
+   },
+   "13-18": {
+    "token": 0.17684078036500944,
+    "exact": 0.003236245954692557,
+    "n": 309
+   }
+  }
+ },
+ "examples": [
+  [
+   " because i want to show points of interest .",
+   " porque eu quero mostrar alguns pontos de interesse .",
+   " eu queria mostrarl estas obvias interessantes ."
+  ],
+  [
+   " but i suspect this experience of love is not that unusual .",
+   " mas suspeito que este tipo de experiência amorosa não é incomum .",
+   " mas supecei esta experiência da adoro ] não é assim tão inicente ."
+  ],
+  [
+   " and in this moment we are perfect , we are whole and we are beautiful .",
+   " e neste momento somos perfeitos , somos um todo e somos belos .",
+   " e nesta que estamos pertosos , e somos fal olados ."
+  ],
+  [
+   " the family was relieved .",
+   " a família ficou aliviada .",
+   " a família era bastante utilização ."
+  ],
+  [
+   " my artistic horizons continue to grow .",
+   " os meus horizontes artísticos continuam a alargar-se .",
+   " os meus arte tradicencios ficam a crescer a crescer crescar ."
+  ],
+  [
+   " can we get the lights back on again ?",
+   " podem acender as luzes outra vez ?",
+   " nós podemos volta as vontarem de volta ?"
+  ],
+  [
+   " this is — this is intense material , i should warn you .",
+   " devo avisar que tem imagens impressionantes .",
+   " isto é —isto , criado as larviinas ."
+  ],
+  [
+   " voice : the moon is one of the most potent symbols of magic .",
+   " voz : a lua é um dos símbolos mais fortes da magia .",
+   " voz : a lua é um dos mapeidades de poubolos tornmânicas mau ."
+  ]
+ ]
+}
