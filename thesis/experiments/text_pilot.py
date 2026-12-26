@@ -98,8 +98,8 @@ def score(tok, bk, gen, n=None):
         b[0] += e.sum().item(); b[1] += e.numel(); b[2] += e.all(1).sum().item(); b[3] += len(s)
         H += tok.decode_batch(p.tolist()); R += tok.decode_batch(t.tolist()); S += tok.decode_batch(s.tolist())
     shuf = R[:]; random.Random(0).shuffle(shuf)
-    return dict(n=N, token=ok / tot, exact=ex / N, bleu=sacrebleu.corpus_bleu(H, [R]).score,
-                bleu_shuffled_refs=sacrebleu.corpus_bleu(H, [shuf]).score,
+    return dict(n=N, token=ok / tot, exact=ex / N, bleu=sacrebleu.corpus_bleu(H, [R], force=True).score,
+                bleu_shuffled_refs=sacrebleu.corpus_bleu(H, [shuf], force=True).score,
                 by_len={k: dict(token=v[0] / v[1], exact=v[2] / v[3], n=v[3]) for k, v in byl.items()}), (S, R, H)
 
 
