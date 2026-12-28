@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Signal-to-Signal Diffusion for Language — Thesis Explainer</title>
-<meta name="claude:search" content="An illustrated explainer of a master's thesis on diffusion models for language that read out a sequence of any length from a continuous-time signal. It covers the theory of diffusion and continuous attention, synthetic experiments with tables and plots, a comparison of two forms of continuous attention, related work, an evaluation plan and a schedule. Long single page with a section menu on the left.">
+<meta name="claude:search" content="An illustrated explainer of a master's thesis on diffusion models for language that read out a sequence of any length from a continuous-time signal. It covers the theory of diffusion and continuous attention, synthetic experiments with tables and plots, first translation results on real text, a comparison of two forms of continuous attention, related work, an evaluation plan and a schedule. Long single page with a section menu on the left.">
 <script>
   window.MathJax = { tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] } };
 </script>
@@ -102,7 +102,13 @@
   <a class="sub" href="#keys-pipeline">8.3 In the pipeline</a>
   <a class="sub" href="#keys-verdict">8.4 Verdict</a>
   <a href="#related">9. Related work</a>
-  <a href="#text">10. From synthetic tasks to text</a>
+  <a href="#text">10. Real text: first results</a>
+  <a class="sub" href="#text-why">10.1 Why text is harder</a>
+  <a class="sub" href="#text-setup">10.2 Setup</a>
+  <a class="sub" href="#text-results">10.3 Results</a>
+  <a class="sub" href="#text-snap">10.4 Snapping needs the length</a>
+  <a class="sub" href="#text-diagnosis">10.5 Where quality is lost</a>
+  <a class="sub" href="#text-next">10.6 Limits and next steps</a>
   <a href="#evalplan">11. How the thesis will be evaluated</a>
   <a href="#ideas">12. Ideas: done, tried, proposed</a>
   <a href="#next">13. Status and what is open</a>
@@ -116,7 +122,7 @@
 
 <main>
 <h1>Signal-to-Signal Diffusion for Language</h1>
-<div class="subtitle">Thesis explainer: diffusion models + continuous-time attention, what is built in <code>PIC2/thesis</code>, what was measured, and what comes next. Updated 22 December 2026.</div>
+<div class="subtitle">Thesis explainer: diffusion models + continuous-time attention, what is built in <code>PIC2/thesis</code>, what was measured, and what comes next. Updated 28 December 2026.</div>
 
 <!-- ======================================================================= -->
 <section id="tldr">
@@ -127,10 +133,12 @@
   <li><b>Key ingredient:</b> continuous attention (Martins et al., 2020; ∞-former, 2022). \(K\) hidden states become a smooth signal \(\bar X(t)=B^\top\psi(t)\) on \([0,1]\), stored as \(N_b\) basis coefficients, and each query reads it through a Gaussian density.</li>
   <li><b>Phase&nbsp;1 (classifier):</b> continuous attention matches softmax within about 1 point (0.860 vs 0.864, ceiling 0.869) and is 6× faster at \(K=2048\). It fails when the number of basis functions equals the length (§6.3).</li>
   <li><b>Signal pipeline (synthetic seq2seq):</b> three-seed content accuracy 0.940 ± 0.010 on reverse, 1.000 ± 0.000 on stretch and 0.950 ± 0.005 on motif, read from one denoised signal at lengths 16–40. Exact match at the unseen length 40 is low (0.073 ± 0.017 on motif), and the diagnosis puts that loss in the denoiser.</li>
-  <li><b>New, 22 December:</b> the attention now also exists in the exact ∞-former form, with keys (§8). On the GPU rerun it matches the query-only form on stretch and motif, matches it on 2 of 3 reverse seeds, and one reverse seed failed to converge. Query-only stays the default, and neither form changes the length-40 gap.</li>
+  <li><b>Form of the attention:</b> the exact ∞-former form, with keys, matches the query-only form whenever training converges. Seven variants of the attention, codec and grid were tested, and none closes the length-40 gap (§8).</li>
+  <li><b>New, real text (one seed):</b> on short translation pairs the codec reconstructs every test sentence, but generation is weak. With the length left free the signal model reaches 12.2 BLEU on English→German and 2.6 on English→Portuguese. The index model reaches 11.4 on Portuguese, and 27.5<b>†</b> on German (§10).</li>
+  <li><b>New, a caveat:</b> the sampler with the best BLEU (18.0 and 6.0) needs the output length <i>during</i> denoising, so it gives up the property the thesis is about (§10.4).</li>
   <li><b>Correction:</b> the length-cued runs <i>do</i> train on length 40, because the length head must see every length it predicts. Earlier write-ups said the opposite (§7).</li>
   <li><b>PIC2:</b> the 21-page progress report is on Overleaf. It is due on 15 January 2027 through MEICapp, with a public presentation of at most 20 minutes before 5 February; the dissertation runs until October 2027 (§14).</li>
-  <li><b>Next:</b> training stability (warmup, gradient clipping, more seeds), the length-40 gap, and real text, starting with a small QQP pilot (§10).</li>
+  <li><b>Next:</b> training stability on the synthetic tasks (warmup, gradient clipping, more seeds), the length-40 gap, and on text a good sampler that does not need the length, regularisation, and length prediction (§10.6).</li>
 </ul>
 </div>
 </section>
@@ -144,7 +152,7 @@ This thesis will develop diffusion models for language by leveraging continuous-
 
 <figure>
   <img src="img/roadmap.png" alt="thesis roadmap">
-  <figcaption><b>Figure 1.</b> How the work is organised. Phase&nbsp;1 is the classifier study. A first Phase&nbsp;2/3 pipeline is now in the repository and measured in §7. The figure itself still shows the original plan; the text below is the current status.</figcaption>
+  <figcaption><b>Figure 1.</b> How the work is organised. Phase&nbsp;1 is the classifier study. Phases&nbsp;2 and 3 have a first version, measured on synthetic tasks (§7) and in a one-seed pilot on real text (§10).</figcaption>
 </figure>
 
 <div class="grid3">
@@ -158,19 +166,19 @@ This thesis will develop diffusion models for language by leveraging continuous-
   </div>
   <div class="card">
     <h4><span class="badge done">Phase 3, first version</span> Signal diffusion</h4>
-    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. This is synthetic seq2seq, not language modelling yet; text is the work of the second semester (§10).</p>
+    <p><code>train_signal.py</code> diffuses target coefficients conditioned on the source signal, then decodes at lengths 16, 24, 32 and 40. A separate script, <code>experiments/text_pilot.py</code>, runs the same idea on translation (§10). Text remains the main work of the second semester.</p>
   </div>
 </div>
 
 <p>The progress report turns this goal into four requirements. They are the yardstick for every experiment on this page.</p>
 <table>
   <tr><th>Requirement</th><th>Meaning</th><th>Status</th></tr>
-  <tr><td><b>R1</b> Length after denoising</td><td>The diffused state does not depend on the output length; the length is chosen only at readout.</td><td>Met by construction: the denoiser never sees the length.</td></tr>
-  <tr><td><b>R2</b> Unseen lengths</td><td>One denoised signal is readable at lengths not used in training, without a large loss of content.</td><td>Content yes (&gt; 0.90 at length 40); exact match no (0.07–0.08).</td></tr>
+  <tr><td><b>R1</b> Length after denoising</td><td>The diffused state does not depend on the output length; the length is chosen only at readout.</td><td>Met by construction with the standard samplers: the denoiser never sees the length. <b>Not met</b> by the token-snapping samplers used on text (§10.4).</td></tr>
+  <tr><td><b>R2</b> Unseen lengths</td><td>One denoised signal is readable at lengths not used in training, without a large loss of content.</td><td>Content yes (&gt; 0.90 at length 40); exact match no (0.07–0.08). Not scored on text.</td></tr>
   <tr><td><b>R3</b> Predicted length</td><td>When the length is not given, the model predicts it from the source.</td><td>Works when the source cues the length (accuracy ≈ 1.0). Untested on text.</td></tr>
-  <tr><td><b>R4</b> Competitive quality</td><td>At similar size and budget, competitive with models that fix the length in advance.</td><td>Synthetic: close to the masked canvas. Text: not yet run.</td></tr>
+  <tr><td><b>R4</b> Competitive quality</td><td>At similar size and budget, competitive with models that fix the length in advance.</td><td>Synthetic: close to the masked canvas. Text: not yet; well below the index model in a one-seed pilot (§10.3).</td></tr>
 </table>
-<p>The rest of this page covers the theory (diffusion and continuous attention), the proposed architecture, the experiments done so far, and then the plan: text, evaluation and the PIC2 calendar.</p>
+<p>The rest of this page covers the theory (diffusion and continuous attention), the proposed architecture, the experiments done so far, the first results on text, and then the evaluation plan and the PIC2 calendar.</p>
 
 <!-- ======================================================================= -->
 <h2 id="theory-diffusion">2. Theory: diffusion models</h2>
@@ -539,7 +547,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>density</code> (classifier) / <code>codec_density</code> (pipeline)</td><td><code>query</code> (default), <code>keys</code>, <code>none</code></td><td>How \((\mu,\sigma^2)\) are computed. <code>none</code> removes the attention and keeps the MLP, as an ablation.</td></tr>
   <tr><td><code>denoiser_attention</code></td><td><code>discrete</code> (default), <code>continuous</code></td><td>Replaces softmax self- and cross-attention in the denoiser with continuous attention over coefficient signals (<code>ContinuousCoeffAttention</code>), using keys.</td></tr>
 </table>
-<p>The default stays <code>query</code>, so every earlier config reproduces the reported runs. New tests check that the <code>keys</code> path equals the ∞-former formula written out by hand, that only <code>keys</code> lets the attended position move when the content changes, and that gradients flow; 41 tests pass.</p>
+<p>The default stays <code>query</code>, so every earlier config reproduces the reported runs. New tests check that the <code>keys</code> path equals the ∞-former formula written out by hand, that only <code>keys</code> lets the attended position move when the content changes, and that gradients flow. The full suite (42 tests) passes.</p>
 <p><b>Parts of the ∞-former deliberately not implemented:</b> the convolutional smoothing before the fit, the KL penalty on \(\sigma^2\), the unbounded memory and the sticky memories. They exist to handle long streams of text that keep growing; here each sequence is short and is encoded whole. Truncating the densities to \([0,1]\) is also still open (§6.2).</p>
 
 <h3 id="keys-lookup">8.2 A test that needs content: lookup</h3>
@@ -572,28 +580,39 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 </table>
 <p>Reverse seed 0 with keys <b>did not converge</b>: final training loss 2.30, against 0.32 and 0.38 for the other two seeds, and content accuracy 0.547. The same seed and configuration on CPU, where the diffusion noise differs, trained normally (content 0.943). That points to <b>unstable optimisation</b> rather than a limit of the architecture: the signal model uses a constant learning rate with no warmup and no gradient clipping, while the Phase&nbsp;1 classifier uses both. Over all runs it is one failure in six with keys and none in six without, which is too few to say whether keys make failures more likely.</p>
 <details>
-<summary>CPU ablation with four variants, including no attention and a continuous denoiser (click)</summary>
-<p><code>experiments/attention_ablation.py</code>, seeds 0–2, baselines skipped. These runs are on CPU, so compare rows only with each other, not with the GPU tables.</p>
+<summary>CPU ablation with seven variants: attention form, denoiser, codec layers and grid (click)</summary>
+<p><code>experiments/attention_ablation.py</code>, seeds 0–2, baselines skipped. These runs are on CPU, so compare rows only with each other, not with the GPU tables. Source: <code>experiments/out/attention_ablation.json</code>.</p>
 <table>
-  <tr><th>Task</th><th>Codec</th><th>Denoiser</th><th>Content</th><th>Exact</th><th>Exact, length 40</th></tr>
-  <tr><td>motif</td><td>query</td><td>softmax</td><td class="num">0.933 ± 0.013</td><td class="num">0.422 ± 0.078</td><td class="num">0.065 ± 0.025</td></tr>
-  <tr><td>motif</td><td>keys</td><td>softmax</td><td class="num">0.948 ± 0.008</td><td class="num">0.468 ± 0.014</td><td class="num">0.076 ± 0.013</td></tr>
-  <tr><td>motif</td><td>none</td><td>softmax</td><td class="num">0.935 ± 0.021</td><td class="num">0.427 ± 0.037</td><td class="num">0.064 ± 0.009</td></tr>
-  <tr><td>motif</td><td>keys</td><td>continuous</td><td class="num">0.937 ± 0.006</td><td class="num">0.471 ± 0.022</td><td class="num">0.078 ± 0.010</td></tr>
-  <tr><td>reverse</td><td>query</td><td>softmax</td><td class="num">0.934 ± 0.014</td><td class="num">0.446 ± 0.029</td><td class="num">0.082 ± 0.013</td></tr>
-  <tr><td>reverse</td><td>keys</td><td>softmax</td><td class="num">0.933 ± 0.021</td><td class="num">0.437 ± 0.019</td><td class="num">0.074 ± 0.008</td></tr>
-  <tr><td>reverse</td><td>none</td><td>softmax</td><td class="num">0.923 ± 0.014</td><td class="num">0.367 ± 0.048</td><td class="num">0.054 ± 0.003</td></tr>
-  <tr><td>reverse</td><td>keys</td><td>continuous</td><td class="num">0.939 ± 0.014</td><td class="num">0.385 ± 0.026</td><td class="num">0.063 ± 0.006</td></tr>
+  <tr><th>Task</th><th>Codec</th><th>Denoiser</th><th>Note</th><th>Content</th><th>Exact</th><th>Exact, length 40</th></tr>
+  <tr><td>motif</td><td>query</td><td>softmax</td><td>default</td><td class="num">0.933 ± 0.013</td><td class="num">0.422 ± 0.078</td><td class="num">0.065 ± 0.025</td></tr>
+  <tr><td>motif</td><td>keys</td><td>softmax</td><td></td><td class="num">0.948 ± 0.008</td><td class="num">0.468 ± 0.014</td><td class="num">0.076 ± 0.013</td></tr>
+  <tr><td>motif</td><td>none</td><td>softmax</td><td>attention off, MLP kept</td><td class="num">0.935 ± 0.021</td><td class="num">0.427 ± 0.037</td><td class="num">0.064 ± 0.009</td></tr>
+  <tr><td>motif</td><td>no layers</td><td>softmax</td><td>ridge fit only</td><td class="num">0.919 ± 0.009</td><td class="num">0.433 ± 0.016</td><td class="num">0.064 ± 0.011</td></tr>
+  <tr><td>motif</td><td>query</td><td>continuous</td><td></td><td class="num">0.943 ± 0.018</td><td class="num">0.456 ± 0.010</td><td class="num">0.078 ± 0.013</td></tr>
+  <tr><td>motif</td><td>keys</td><td>continuous</td><td></td><td class="num">0.937 ± 0.006</td><td class="num">0.471 ± 0.022</td><td class="num">0.078 ± 0.010</td></tr>
+  <tr><td>motif</td><td>query</td><td>softmax</td><td>centred grid and basis</td><td class="num">0.921 ± 0.008</td><td class="num">0.326 ± 0.011</td><td class="num">0.061 ± 0.007</td></tr>
+  <tr><td>reverse</td><td>query</td><td>softmax</td><td>default</td><td class="num">0.934 ± 0.014</td><td class="num">0.446 ± 0.029</td><td class="num">0.082 ± 0.013</td></tr>
+  <tr><td>reverse</td><td>keys</td><td>softmax</td><td></td><td class="num">0.933 ± 0.021</td><td class="num">0.437 ± 0.019</td><td class="num">0.074 ± 0.008</td></tr>
+  <tr><td>reverse</td><td>none</td><td>softmax</td><td>attention off, MLP kept</td><td class="num">0.923 ± 0.014</td><td class="num">0.367 ± 0.048</td><td class="num">0.054 ± 0.003</td></tr>
+  <tr><td>reverse</td><td>no layers</td><td>softmax</td><td>ridge fit only</td><td class="num">0.726 ± 0.173</td><td class="num">0.341 ± 0.072</td><td class="num">0.051 ± 0.014</td></tr>
+  <tr><td>reverse</td><td>query</td><td>continuous</td><td></td><td class="num">0.932 ± 0.018</td><td class="num">0.352 ± 0.070</td><td class="num">0.055 ± 0.015</td></tr>
+  <tr><td>reverse</td><td>keys</td><td>continuous</td><td></td><td class="num">0.939 ± 0.014</td><td class="num">0.385 ± 0.026</td><td class="num">0.063 ± 0.006</td></tr>
+  <tr><td>reverse</td><td>query</td><td>softmax</td><td>centred grid and basis</td><td class="num">0.908 ± 0.018</td><td class="num">0.314 ± 0.025</td><td class="num">0.062 ± 0.003</td></tr>
 </table>
-<p>Two extra findings. On reverse, removing the codec attention lowers exact match from 0.446 to 0.367, so the attention does real work there. A continuous-attention denoiser did not help, and it lowered reverse exact match to 0.385.</p>
+<ul>
+  <li><b>Codec attention.</b> On reverse, removing it lowers exact match from 0.446 to 0.367, so it does real work there. On motif the difference is within seed noise.</li>
+  <li><b>Continuous attention in the denoiser</b> does not help. On motif it is within noise; on reverse, exact match falls from 0.446 to 0.352.</li>
+  <li><b>No codec layers at all.</b> Two of the three reverse seeds train poorly (content 0.626, 0.926 and 0.626).</li>
+  <li><b>Centred grid</b>, with tokens at \((i+\tfrac12)/K\) and centres at \((j+\tfrac12)/N_b\). It was meant to treat both ends of the signal equally. It does not close the length-40 gap, and it lowers exact match overall. It also moves where events fall on the token grid, so the task is not identical to the default.</li>
+</ul>
 </details>
 
 <h3 id="keys-verdict">8.4 Verdict</h3>
 <div class="callout good">
 <ul style="margin:0">
   <li><b>Keep query-only as the default.</b> When training works, keys score the same, and query-only is simpler and smaller.</li>
-  <li><b>The attention form is not the bottleneck.</b> No variant moves exact match at length 40; the diagnosis (§7) places that loss in the denoiser's clean-coefficient prediction.</li>
-  <li><b>Revisit on text.</b> The synthetic tasks give keys little to do; in text, where the relevant position depends on content, keys may matter more.</li>
+  <li><b>The attention form is not the bottleneck.</b> No variant closes the gap in exact match at length 40; the diagnosis (§7) places that loss in the denoiser's clean-coefficient prediction.</li>
+  <li><b>First check on text: no difference.</b> One Multi30k run of each form gave 12.4 (query) and 12.3 (keys) BLEU<b>†</b>. That is one seed, with a weak generator, so it does not settle the question.</li>
   <li><b>Say it openly.</b> The report (Sections 4.3 and 5.7) states which form is used and shows the per-seed table, including the failed seed. André Martins co-wrote both papers, so ask him directly which form he prefers.</li>
 </ul>
 </div>
@@ -617,25 +636,106 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <div class="card"><h4>Closest neighbours</h4>
 <p><b>LD4LG</b> also diffuses something continuous and then emits tokens, but its latent is a short grid and an autoregressive decoder decides the length. <b>Mask-Predict</b> predicts the length from the source, like our length head, but fixes it before generating. <b>Perceiver IO</b> has the same "fixed latent, query it as many times as needed" structure as our readout, but is not generative.</p></div>
 <div class="card"><h4>Honest weakness</h4>
-<p>These models work on real text, often at scale; ours has only been tested on synthetic tasks. Its main untested assumption is that a token's position can be a time \(t_i=i/K\) that scales with sentence length. In text, inserting one word shifts the time of every later token (§10).</p></div>
+<p>These models work on real text, often at scale. Ours works on synthetic tasks and is still weak on short translation pairs (§10). Its main assumption, that a token's position can be a time \(t_i=i/K\) that scales with sentence length, has not been isolated on text: inserting one word shifts the time of every later token.</p></div>
 </div>
 
 <!-- ======================================================================= -->
-<h2 id="text">10. From synthetic tasks to text</h2>
+<h2 id="text">10. Real text: first results</h2>
+<div class="callout"><b>In short.</b> The signal can store short sentences perfectly. The diffusion model cannot yet produce good ones: it starts from noise with only a rough idea of the translation, and the sampling chain does not repair it. Everything in this section is <b>one seed</b>, and it is a pilot that is not in the PIC2 report.</div>
+
+<h3 id="text-why">10.1 Why text is harder</h3>
 <p>The synthetic tasks were built so that content <i>is</i> a function of time. Text is not, so three things change.</p>
 <div class="grid3">
-<div class="card"><h4>No natural time</h4><p>In "the cat sat" → "the black cat sat", every token after the insertion moves in time. A model reading at \(t_i=i/K\) must learn that shift, while an index model only moves the tail. This is the main risk to the thesis.</p></div>
-<div class="card"><h4>Bigger basis</h4><p>Synthetic content is smooth, so 16 basis functions suffice. Neighbouring subwords are unrelated, so \(N_b\) must grow with the maximum length, which reduces the compression. Phase&nbsp;1 shows the fit breaks when \(N_b=K\) (§6.3), and a sharper basis made samples worse (§7).</p></div>
-<div class="card"><h4>No length cue</h4><p>The synthetic length head reads an explicit cue. Text has none, so the head must predict a length from meaning, over length buckets or by regression, and its error must be measured.</p></div>
+<div class="card"><h4>No natural time</h4><p>In "the cat sat" → "the black cat sat", every token after the insertion moves in time. A model reading at \(t_i=i/K\) must learn that shift, while an index model only moves the tail. This is still the main risk to the thesis.</p></div>
+<div class="card"><h4>Bigger basis</h4><p>Synthetic content is smooth, so 16 basis functions suffice. Neighbouring subwords are unrelated, so \(N_b\) must grow with the maximum length. The pilot uses 32 functions for at most 24 subwords, which means <b>no compression at all</b>.</p></div>
+<div class="card"><h4>No length cue</h4><p>The synthetic length head reads an explicit cue. Text has none, so a length must be predicted from meaning. The pilot avoids this: every model is told the reference length.</p></div>
 </div>
-<h3>Plan: a staged QQP pilot</h3>
-<p>QQP (Quora question pairs, paraphrase) is a candidate because DiffuSeq was evaluated on it, which gives a published diffusion reference. It is a pilot, not a dependency of the PIC2 report: if it is not solid by about 10 January, the report goes without it.</p>
-<ol>
-  <li><b>Can the signal hold text? (1–2 days).</b> Train only the codec to reconstruct QQP questions of at most 32 subwords, with \(N_b\in\{16,32,48,64\}\). Measure reconstruction at the original length and at another length. This is the go/no-go step: if the codec cannot reconstruct text, diffusion cannot help.</li>
-  <li><b>Paraphrase generation (4–6 days, only if stage 1 passes).</b> Run the full pipeline, first with the gold length and then with the length head, against an autoregressive transformer and a masked canvas of similar size. Score with BLEU, ROUGE-L and length error.</li>
-  <li><b>Write-up (1 day).</b> Add a "Pilot on text" subsection to Section 5 and update the risks.</li>
-</ol>
-<p>Before the text runs, add learning-rate warmup and gradient clipping to <code>train_signal.py</code>, given the failed seed in §8.3.</p>
+
+<h3 id="text-setup">10.2 Setup</h3>
+<table>
+  <tr><th></th><th>Multi30k, English→German</th><th>TED talks, English→Portuguese</th></tr>
+  <tr><td>What it is</td><td>Image captions: short, repetitive</td><td>Talk transcripts: varied topics and wording</td></tr>
+  <tr><td>Training / test pairs used</td><td class="num">23,222 / 830</td><td class="num">25,017 / 810</td></tr>
+  <tr><td>Pairs in the full files</td><td class="num">29,000 / 1,000</td><td class="num">51,785 / 1,803</td></tr>
+</table>
+<ul>
+  <li><b>Data.</b> Lowercased, with 2,000 subwords shared by both languages. Only pairs with 6 to 24 subwords on each side are kept, so the scores cover short sentences and <b>cannot be compared with published results</b>.</li>
+  <li><b>Budget.</b> 60,000 steps each, at similar sizes: signal 2.1M parameters, masked canvas 1.6M, index model 2.2M. The codec gets another 2,000 steps first and is then frozen.</li>
+  <li><b>Signal model.</b> \(N_b=32\), \(d=128\), 40 diffusion steps. The denoiser also sees the source tokens, not only the source signal. Training uses more high-noise steps than usual, and learning-rate warmup with gradient clipping.</li>
+  <li><b>Where continuous attention is.</b> This setup has <i>no codec layers</i>, and the denoiser uses softmax. What remains of the continuous part is the Gaussian-basis fit and the readout at any length. The pilot therefore tests diffusion on a signal, not Gaussian attention.</li>
+</ul>
+
+<h3 id="text-results">10.3 Results</h3>
+<figure>
+  <img src="img/text_results.png" alt="BLEU on Multi30k and TED for the signal model and two baselines, and BLEU of one denoising step against noise level">
+  <figcaption><b>Figure 18.</b> Left and middle: BLEU on the test sentences, one seed, reference length given. Hatched bars are the <b>†</b> values. Right: BLEU of a single denoising step that starts from the true signal plus noise, with the right source sentence or another one.</figcaption>
+</figure>
+<table>
+  <tr><th rowspan="2">Model</th><th rowspan="2">Length free until the end?</th><th colspan="2">German</th><th colspan="2">Portuguese</th></tr>
+  <tr><th>BLEU</th><th>Token accuracy</th><th>BLEU</th><th>Token accuracy</th></tr>
+  <tr><td>Codec on the true target (upper limit)</td><td>–</td><td class="num">100.0</td><td class="num">1.000</td><td class="num">100.0</td><td class="num">1.000</td></tr>
+  <tr><td><span class="diff">Signal</span>, standard sampling</td><td><b>yes</b></td><td class="num">12.2</td><td class="num">0.270</td><td class="num">2.6</td><td class="num">0.152</td></tr>
+  <tr><td><span class="diff">Signal</span>, token snapping</td><td>no</td><td class="num">16.5</td><td class="num">0.315</td><td class="num">5.3</td><td class="num">0.197</td></tr>
+  <tr><td><span class="diff">Signal</span>, snapping, re-noising</td><td>no</td><td class="num">17.6</td><td class="num">0.318</td><td class="num">5.5</td><td class="num">0.195</td></tr>
+  <tr><td><span class="diff">Signal</span>, snapping, re-noising, guidance 2.0</td><td>no</td><td class="num">18.0</td><td class="num">0.319</td><td class="num">6.0</td><td class="num">0.203</td></tr>
+  <tr><td>Masked canvas</td><td>no</td><td class="num">21.0<b>†</b></td><td class="num">–</td><td class="num">6.2</td><td class="num">0.206</td></tr>
+  <tr><td>Index model</td><td>no</td><td class="num">27.5<b>†</b></td><td class="num">–</td><td class="num">11.4</td><td class="num">0.178</td></tr>
+  <tr><td>Index model, dropout 0.1</td><td>no</td><td class="num">–</td><td class="num">–</td><td class="num">15.8</td><td class="num">0.218</td></tr>
+</table>
+<p><b>†</b> The German baselines come from the table in <code>README.md</code>; their result files are not in the repository. Rerun them before quoting them. All other values come from <code>runs/text_density</code> and <code>runs/text_pt</code>.</p>
+<ul>
+  <li><b>The index model is clearly ahead</b> on both datasets.</li>
+  <li><b>The signal model matches the masked canvas only on Portuguese, and only with snapping</b> (6.0 against 6.2). With the length free it scores 2.6.</li>
+  <li><b>Portuguese is harder for every model.</b> The number of training pairs is similar, so the more varied text of the talks is the likely reason. This was not tested directly.</li>
+  <li><b>Overfitting matters.</b> Without dropout, the index model's training loss on Portuguese reached 0.000. Dropout 0.1 raised its BLEU from 11.4 to 15.8. The signal model and the masked canvas have not been rerun with dropout, so compare them with the 11.4.</li>
+  <li><b>More diffusion steps do not help.</b> 200 steps instead of 40 gave 11.8 against 12.2 with standard sampling, and 18.5 against 18.0 with the best German sampler.</li>
+</ul>
+<p>Two German examples, with the first samples saved by the sampler comparison:</p>
+<table>
+  <tr><th>Source</th><th>Reference</th><th>Length free</th><th>Snapping, re-noising, guidance 2.0</th></tr>
+  <tr><td>people sit inside a train.</td><td>leute sitzen in einem zug.</td><td>leute sitzenleidkörper zug.</td><td>leute sitzen in einem zug.</td></tr>
+  <tr><td>three men are walking up hill.</td><td>drei männer gehen bergauf.</td><td>drei, die wood hoch gehen</td><td>drei männer dieedeck hoch.</td></tr>
+</table>
+
+<h3 id="text-snap">10.4 Token snapping needs the length during denoising</h3>
+<p>Token snapping decodes the prediction to tokens after every denoising step, then encodes those tokens again. This keeps the chain on signals that correspond to real sentences, and it raises German BLEU from 12.2 to 16.5. But decoding to tokens requires a length \(K'\).</p>
+<div class="callout warn"><b>So the best scores do not support the thesis claim.</b> With snapping, the length is fixed before denoising starts, exactly as in a masked canvas, and requirement R1 (§1) is not met. The numbers that keep the length free are 12.2 for German and 2.6 for Portuguese. Always report the two kinds separately.</div>
+<p>One idea to keep the benefit: snap on a fixed internal grid, for example always 32 positions, and choose \(K'\) only at the end. This has not been tried.</p>
+
+<h3 id="text-diagnosis">10.5 Where quality is lost</h3>
+<p>The test below adds noise to the <i>true</i> target signal and asks for one denoising step. It shows how much the model recovers at each noise level, and whether it uses the source.</p>
+<table>
+  <tr><th rowspan="2">Diffusion step</th><th colspan="2">German, BLEU</th><th colspan="2">Portuguese, BLEU</th></tr>
+  <tr><th>Right source</th><th>Shuffled source</th><th>Right source</th><th>Shuffled source</th></tr>
+  <tr><td class="num">16</td><td class="num">99.8</td><td class="num">98.9</td><td class="num">99.9</td><td class="num">99.9</td></tr>
+  <tr><td class="num">21</td><td class="num">97.5</td><td class="num">89.2</td><td class="num">98.8</td><td class="num">98.4</td></tr>
+  <tr><td class="num">27</td><td class="num">72.5</td><td class="num">40.7</td><td class="num">79.7</td><td class="num">64.1</td></tr>
+  <tr><td class="num">33</td><td class="num">27.5</td><td class="num">5.6</td><td class="num">22.1</td><td class="num">7.7</td></tr>
+  <tr><td class="num">39</td><td class="num">15.3</td><td class="num">2.7</td><td class="num">4.4</td><td class="num">0.8</td></tr>
+</table>
+<ul>
+  <li><b>The codec is not the problem.</b> It reconstructs every test sentence exactly. With \(N_b\) larger than the sentence length, this is expected.</li>
+  <li><b>The loss is at high noise.</b> At step 39 almost nothing of the target is left, so the model must translate from the source alone, and it reaches 15.3 and 4.4 BLEU.</li>
+  <li><b>The model does use the source.</b> At step 39 a shuffled source drops BLEU to 2.7 and 0.8.</li>
+  <li><b>Standard sampling makes it worse, not better.</b> The full 40-step chain ends at 12.2 and 2.6, below that single step. The likely cause is that each step builds on an imperfect prediction, so the chain drifts away from the inputs seen in training.</li>
+  <li><b>Longer sentences are worse.</b> With the best German sampler, token accuracy is 0.47, 0.33, 0.23 for 6–12, 13–18 and 19–24 subwords.</li>
+</ul>
+<p>This agrees with the synthetic diagnosis in §7: the codec works, and the loss is in the denoiser's prediction.</p>
+
+<h3 id="text-next">10.6 Limits and next steps</h3>
+<div class="grid2">
+<div class="card"><h4>What this pilot does not show</h4><ul>
+  <li><b>Variable length on text.</b> Every score uses the reference length. Each run also reads three sentences at 0.75 and 1.25 times the source length; there the text tends to drop or repeat words, and it was not scored.</li>
+  <li><b>Compression.</b> \(N_b=32\) is larger than any sentence used.</li>
+  <li><b>Which sampler is best.</b> Samplers were compared on the test set, with one seed. Differences such as 17.6 against 18.0 mean nothing yet.</li></ul></div>
+<div class="card"><h4>Next steps, in order</h4><ol>
+  <li>Rerun the German baselines and save their result files. Rerun the signal model and the masked canvas with dropout 0.1.</li>
+  <li>Choose the sampler and the checkpoint on the validation set.</li>
+  <li>Try snapping on a fixed internal grid (§10.4).</li>
+  <li>Use \(N_b\) smaller than the longest sentence, to test real compression.</li>
+  <li>Predict the length without a cue, and measure its error.</li>
+  <li>Repeat with several seeds. Then try QQP, where DiffuSeq gives a published diffusion reference.</li></ol></div>
+</div>
 
 <!-- ======================================================================= -->
 <h2 id="evalplan">11. How the thesis will be evaluated</h2>
@@ -645,17 +745,18 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><b>RQ1</b></td><td>Can one denoised signal be read at several lengths, including unseen ones, without losing content? (R1, R2)</td><td>Content accuracy and exact match per length, with one length held out of training.</td></tr>
   <tr><td><b>RQ2</b></td><td>When exact match is lost, is it the codec, the denoiser or the sampler?</td><td>The sampling diagnostic: oracle readout, one denoising step, full chain (§7).</td></tr>
   <tr><td><b>RQ3</b></td><td>Can the model predict the length when it is not given? (R3)</td><td>Length accuracy (synthetic) and absolute length error (text).</td></tr>
-  <tr><td><b>RQ4</b></td><td>On text, is it competitive with models that fix the length in advance? (R4)</td><td>BLEU and ROUGE-L, as in DiffuSeq, plus length error, at matched size and steps.</td></tr>
+  <tr><td><b>RQ4</b></td><td>On text, is it competitive with models that fix the length in advance? (R4)</td><td>BLEU and ROUGE-L, as in DiffuSeq, plus length error, at matched size and steps. First BLEU results in §10.3.</td></tr>
   <tr><td><b>RQ5</b></td><td>Does the form of the continuous attention matter?</td><td>Query-only vs keys, as in §8, repeated on text.</td></tr>
 </table>
 <div class="grid2">
 <div class="card"><h4>Baselines</h4><ul>
   <li>Synthetic: a masked canvas at each length, and an index encoder-decoder given the length.</li>
-  <li>Text: also an autoregressive transformer and a DiffuSeq-type embedding diffusion.</li>
+  <li>Text: the same two, already run in the pilot (§10). Planned: a DiffuSeq-type embedding diffusion.</li>
   <li>Planned: a block-diffusion baseline that grows the sequence.</li></ul></div>
 <div class="card"><h4>Protocol fixes already decided</h4><ul>
   <li>At least <b>five seeds</b> for headline numbers, reporting each seed (three hid a collapse rate we cannot estimate).</li>
   <li><b>Matched budgets</b>: the masked canvas currently trains for fewer steps (600–800 vs 3000–4000).</li>
+  <li>On text, choose samplers and checkpoints on the <b>validation set</b>, and report length-free samplers separately (§10.4).</li>
   <li>Keep the <b>unseen-length</b> protocol separate from runs where every length is seen, such as the length-cued tasks.</li></ul></div>
 </div>
 
@@ -675,8 +776,9 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>A reconstruction loss during reverse diffusion. Five seeds reached content accuracy 0.917 ± 0.010.</li>
   <li>Auxiliary readout at lengths 48 and 64, together with the reconstruction loss. Length 40 stayed unseen. Motif length-40 exact match was 0.073 ± 0.017.</li>
   <li>A length embedding on the index decoder. Free generation on the training lengths is close to teacher forcing. Length 40, still unseen, stays at exact match 0.000 ± 0.000.</li>
-  <li><b>New:</b> the ∞-former form of continuous attention with keys (<code>density: keys</code>), a codec without attention for ablation, and a continuous-attention denoiser (§8).</li>
-  <li><b>New:</b> a content-lookup test that separates query-only from key-based attention (§8.2).</li>
+  <li>The ∞-former form of continuous attention with keys (<code>density: keys</code>), a codec without attention for ablation, and a continuous-attention denoiser (§8).</li>
+  <li>A content-lookup test that separates query-only from key-based attention (§8.2).</li>
+  <li><b>New:</b> a real-text pilot on two translation datasets, with both baselines, a noise-level diagnosis and nine samplers (§10).</li>
 </ul>
 </div>
 <div class="card">
@@ -687,8 +789,11 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>Freezing the codec on reverse seed 1. Content accuracy rose from 0.169 to 0.597, not to the seed-0 level.</li>
   <li>Reconstruction loss on stretch. Exact match fell from 0.481 ± 0.177 to 0.349 ± 0.035.</li>
   <li>32 basis functions on motif seed 0. Sample exact match at length 40 was 0.012 (<b>†</b> the oracle figure of 0.996 is unverified).</li>
-  <li><b>New:</b> keys in the codec as the default. Equal on stretch and motif, one reverse seed failed (§8.3). Kept as an option.</li>
-  <li><b>New:</b> a continuous-attention denoiser. Equal on motif, worse on reverse (exact 0.385 vs 0.437).</li>
+  <li>Keys in the codec as the default. Equal on stretch and motif, one reverse seed failed (§8.3). Kept as an option.</li>
+  <li>A continuous-attention denoiser. Equal on motif, worse on reverse (exact 0.352 vs 0.446 with a query-only codec).</li>
+  <li><b>New:</b> a centred grid and basis. Exact match fell to 0.326 on motif and 0.314 on reverse (§8.3).</li>
+  <li><b>New:</b> no codec layers on the synthetic tasks. Two of three reverse seeds trained poorly.</li>
+  <li><b>New:</b> 200 diffusion steps on text. About the same BLEU as 40 (§10.3).</li>
   <li>6000 diffusion steps, and an event-center loss. Length-40 exact match was 0.022 and 0.031.</li>
   <li>Training motif at length 40. Length-40 exact match rose to 0.102 ± 0.023, and length-16 exact match fell to 0.650 ± 0.031.</li>
   <li>Auxiliary readout alone, on motif seed 0. Length-40 exact match was 0.072, and oracle exact match on the diagnostic fell to 0.000.</li>
@@ -700,7 +805,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <ul>
   <li>Learning-rate warmup and gradient clipping for the signal model, tested on reverse with at least five seeds (§8.3).</li>
   <li>Mixture or truncated-parabola attention, so one head can mark several events.</li>
-  <li>The staged QQP pilot on real text (§10).</li>
+  <li>Token snapping on a fixed internal grid, so the length stays free (§10.4).</li>
+  <li>Text with fewer basis functions than tokens, and QQP as a second kind of task (§10.6).</li>
   <li>A block-diffusion baseline that grows length by appending a fixed canvas.</li>
   <li>Event-time error, so a correctly recovered event is not judged only by token index.</li>
   <li>A readout that predicts event edges, aimed at the exact-match gap.</li>
@@ -712,7 +818,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h2 id="next">13. Status and what is open</h2>
 <figure>
   <img src="img/roadmap.png" alt="roadmap" style="max-width:900px">
-  <figcaption><b>Figure 18.</b> The original plan. Phases 1–3 now each have a first, synthetic version; the cards below give the real status.</figcaption>
+  <figcaption><b>Figure 19.</b> Where each phase stands. The cards below give the details.</figcaption>
 </figure>
 <div class="grid3">
 <div class="card">
@@ -724,7 +830,8 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li>Reverse stability via the reconstruction loss.</li>
   <li>Length head on length-cued tasks.</li>
   <li>Diagnosis of the length-40 gap.</li>
-  <li>Query-only vs ∞-former keys, on CPU and GPU.</li>
+  <li>Query-only vs ∞-former keys, on CPU and GPU, and seven ablation variants.</li>
+  <li>Text pilot on Multi30k and TED, one seed.</li>
   <li>21-page PIC2 report on Overleaf.</li>
 </ul>
 </div>
@@ -732,7 +839,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h4><span class="badge next">Before the PIC2 discussion</span></h4>
 <ul>
   <li>Read and own the report; submit via MEICapp by 15 January.</li>
-  <li>Optional: QQP pilot, stage 1 (§10).</li>
+  <li>Decide with the advisors whether to mention the text pilot. If so, call it one seed and give the length-free scores (§10.4).</li>
   <li>Prepare the 20-minute talk and the questions in §14.4.</li>
   <li>Training stability: warmup and clipping, five seeds.</li>
 </ul>
@@ -741,7 +848,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h4><span class="badge goal">Dissertation, to October</span></h4>
 <ul>
   <li>Close or explain the length-40 exact-match gap.</li>
-  <li>Text: basis size, length head without a cue, baselines.</li>
+  <li>Text: a sampler that keeps the length free, regularisation, basis size, length head without a cue, more seeds (§10.6).</li>
   <li>Readout and alignment metrics (event times, edges).</li>
   <li>Index baseline at length 40; block-diffusion baseline.</li>
   <li>Open Phase 1 checks: more seeds, constant-difficulty sweep, the \(K=N_b\) failure, truncated densities at the edges.</li>
@@ -785,18 +892,22 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h3 id="pic2-schedule">14.3 Schedule</h3>
 <figure>
   <img src="img/schedule.png" alt="schedule">
-  <figcaption><b>Figure 19.</b> The 2027 schedule proposed in the report. Blue bars are the text work, the main goal of the second semester. Month boundaries are a proposal to adjust.</figcaption>
+  <figcaption><b>Figure 20.</b> The 2027 schedule proposed in the report. Blue bars are the text work, the main goal of the second semester. Month boundaries are a proposal to adjust.</figcaption>
 </figure>
 
 <h3 id="pic2-questions">14.4 Questions to prepare for the discussion</h3>
 <details><summary>"Your attention does not use keys. Why not follow the ∞-former?"</summary>
-<p>Both forms are implemented. Query-only is the form of the 2020 text classifier, and it scored the same as keys whenever training converged, on three tasks and three seeds. Keys win a pure content-lookup test, so they may matter on text, and the comparison will be repeated there. One keys run failed to converge, which points to optimisation (no warmup, no clipping) rather than the architecture.</p></details>
+<p>Both forms are implemented. Query-only is the form of the 2020 text classifier, and it scored the same as keys whenever training converged, on three tasks and three seeds. Keys win a pure content-lookup test, so they may matter on text. One text run of each form showed no difference<b>†</b>, and the comparison must be repeated with more seeds. One keys run failed to converge, which points to optimisation (no warmup, no clipping) rather than the architecture.</p></details>
 <details><summary>"Why is exact match so low at length 40 if content accuracy is above 0.9?"</summary>
 <p>Almost all errors (98%) are on event boundaries: the events are present but their edges are off by one grid step. The diagnosis shows the codec can read the true length-40 signal almost perfectly, but a single denoising step already shifts the edges, so the loss is in the denoiser's prediction. Training on length 40 does not fix it either (the length-cued runs see 40 and still reach only 0.04–0.08).</p></details>
 <details><summary>"Why not predict the length first and use a masked canvas, like Mask-Predict?"</summary>
-<p>That works, and the masked canvas is close to our model on the synthetic tasks. But it fixes positions before generating, needs a model or canvas per length, and cannot re-read one sample at another length. The thesis claim is about the representation; whether it pays off on text is exactly RQ4, and it is not answered yet.</p></details>
+<p>That works, and the masked canvas is close to our model on the synthetic tasks. But it fixes positions before generating, needs a model or canvas per length, and cannot re-read one sample at another length. The thesis claim is about the representation; whether it pays off on text is exactly RQ4. In the one-seed pilot it does not yet: with the length free, the signal model scores below the masked canvas on both datasets (§10.3).</p></details>
 <details><summary>"Is \(t_i=i/K\) a sensible notion of time for text?"</summary>
-<p>It is the main risk. Inserting a word shifts every later token in time. The plan is to test it directly in the QQP pilot, starting with whether the codec can even reconstruct text at a reasonable basis size (§10).</p></details>
+<p>It is the main risk. Inserting a word shifts every later token in time. The pilot shows that the codec can reconstruct short sentences, but with more basis functions than tokens, so it does not settle the question. The next tests are fewer basis functions and readout at other lengths (§10.6).</p></details>
+<details><summary>"Does it work on real text?"</summary>
+<p>Not well yet. In a one-seed pilot on short sentences, the codec is perfect, but generation reaches 12.2 BLEU on German and 2.6 on Portuguese with the length free. An index model of similar size reaches 11.4 on Portuguese. The model does use the source, and the loss is in the denoiser's prediction from high noise, the same place as in the synthetic tasks (§10.5).</p></details>
+<details><summary>"Your best text score uses token snapping. Is the length still free?"</summary>
+<p>No. Snapping decodes to tokens at every step, so it needs the length from the start. That is why the page reports length-free scores separately (§10.4).</p></details>
 <details><summary>"Three seeds is very few."</summary>
 <p>Agreed, and the protocol now requires at least five seeds with per-seed values for headline results (§11). The report shows per-seed values wherever a seed behaved differently.</p></details>
 <details><summary>"Does the stretch task test anything?"</summary>
@@ -809,7 +920,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>data/synthetic.py</code></td><td>Task generator, \(f_n\) families, Bayes posterior, positional information, baselines</td></tr>
   <tr><td><code>model/attn_discrete.py</code></td><td>Bidirectional softmax attention (SDPA)</td></tr>
   <tr><td><code>model/attn_continuous.py</code></td><td>RBF basis, cached \(G_K\), Gaussian densities (<code>density</code>: query, keys or none), closed-form read-out, and <code>ContinuousCoeffAttention</code> for signals given as coefficients</td></tr>
-  <tr><td><code>model/positional.py</code></td><td>Time grid \(t_i=i/K\) and sinusoidal time encoding</td></tr>
+  <tr><td><code>model/positional.py</code></td><td>Time grid \(t_i=i/K\), basis centres (<code>grid: left</code> or <code>centred</code>) and sinusoidal time encoding</td></tr>
   <tr><td><code>model/blocks.py</code>, <code>classifier.py</code></td><td>Pre-LN blocks; pooling + classification head</td></tr>
   <tr><td><code>train.py</code></td><td>Config, training loop, Evaluator vs Bayes, cost benchmark</td></tr>
   <tr><td><code>experiments/*.py</code></td><td><code>compare</code>, <code>length_gen</code>, <code>sweep_K</code>, <code>ablations</code>, <code>diagnose</code></td></tr>
@@ -824,9 +935,13 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><code>experiments/run_signal_seeds.py</code></td><td>Three seeds, mean and spread</td></tr>
   <tr><td><code>experiments/diagnose_sampling.py</code></td><td>Where length-40 sampling loses alignment: oracle, one step, full chain</td></tr>
   <tr><td><code>experiments/diagnose_index.py</code></td><td>Index baseline: teacher forcing vs free generation</td></tr>
-  <tr><td><code>experiments/attention_ablation.py</code></td><td>Query, keys, none and continuous denoiser, three seeds, motif and reverse</td></tr>
+  <tr><td><code>experiments/attention_ablation.py</code></td><td>Seven variants of codec attention, denoiser attention and grid, three seeds, motif and reverse</td></tr>
   <tr><td><code>experiments/content_lookup.py</code></td><td>Content-lookup test: softmax vs query-only vs keys</td></tr>
   <tr><td><code>runs/signal_*_keys_gpu</code></td><td>GPU rerun with keys in the codec (§8.3)</td></tr>
+  <tr><td><code>experiments/text_pilot.py</code></td><td>Real-text pilot: signal model, masked canvas and index model, with diagnosis and samplers (§10)</td></tr>
+  <tr><td><code>experiments/run_text_density.py</code></td><td>Downloads Multi30k and compares query-only with keys on it</td></tr>
+  <tr><td><code>experiments/get_ted.py</code></td><td>Downloads the TED English–Portuguese data and checks it against the published checksum</td></tr>
+  <tr><td><code>runs/text_density</code>, <code>runs/text_pt</code></td><td>Text results: German and Portuguese</td></tr>
   <tr><td><code>README.md</code></td><td>How to run the code, and the measured numbers</td></tr>
 </table>
 <pre><code class="language-bash">cd thesis
@@ -841,10 +956,20 @@ python experiments/diagnose_index.py
 python experiments/plot_signal.py
 python experiments/attention_ablation.py --seeds 0 1 2 --workers 2
 python experiments/content_lookup.py --seeds 0 1 2
-python train_signal.py --config configs/signal_small.yaml codec_density=keys seed=0 out_dir=runs/example_keys</code></pre>
+python train_signal.py --config configs/signal_small.yaml codec_density=keys seed=0 out_dir=runs/example_keys
+
+# Real text, English to Portuguese (needs tokenizers and sacrebleu)
+python experiments/get_ted.py
+TED="--data data/ted_pt --splits train,dev,test --task pt --out runs/text_pt"
+python experiments/text_pilot.py $TED --norm 1 --tskew 0.5 --srcmem 1 --codec_layers 0 --ce_weight 0.1 --cfg_drop 0.1 --steps 60000 --sweep 0 --tag _best
+python experiments/text_pilot.py $TED --load runs/text_pt/model_pt_query_nb32_norm1_T40_best.pt   # compare samplers
+python experiments/text_pilot.py $TED --model masked --steps 60000
+python experiments/text_pilot.py $TED --model index --steps 60000 --dropout 0.1</code></pre>
 
 <h3>References</h3>
 <ul>
+  <li>D. Elliott, S. Frank, K. Sima'an, L. Specia. <i>Multi30K: Multilingual English-German Image Descriptions.</i> Workshop on Vision and Language 2016. <a href="https://arxiv.org/abs/1605.00459">arXiv:1605.00459</a>.</li>
+  <li>Y. Qi, D. Sachan, M. Felix, S. Padmanabhan, G. Neubig. <i>When and Why Are Pre-trained Word Embeddings Useful for Neural Machine Translation?</i> NAACL 2018 (the TED data). <a href="https://arxiv.org/abs/1804.06323">arXiv:1804.06323</a>.</li>
   <li>L. Yang et al. <i>Diffusion Models: A Comprehensive Survey of Methods and Applications.</i> 2022. <a href="https://arxiv.org/abs/2209.00796">arXiv:2209.00796</a>.</li>
   <li>J. Ho, A. Jain, P. Abbeel. <i>Denoising Diffusion Probabilistic Models.</i> NeurIPS 2020. <a href="https://arxiv.org/abs/2006.11239">arXiv:2006.11239</a>.</li>
   <li>S. Nie et al. <i>Large Language Diffusion Models</i> (LLaDA). 2025. <a href="https://arxiv.org/abs/2502.09992">arXiv:2502.09992</a>.</li>
