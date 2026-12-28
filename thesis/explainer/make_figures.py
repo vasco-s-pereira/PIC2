@@ -265,9 +265,9 @@ def fig_roadmap():
         (0.2, 1.0, 2.8, 1.5, "#eaf7ef", "#2a9d59",
          "Phase 1 — DONE\nContinuous attention\nvs discrete, on synthetic\nclassification"),
         (3.4, 1.0, 2.8, 1.5, "#eef3fd", "#2f6fdf",
-         "Phase 2 — NEXT\nSequences ↔ continuous\nsignals; reconstruct &\nlength-free decode"),
+         "Phase 2 — FIRST VERSION\nSequences ↔ continuous\nsignals; reconstruct &\nlength-free decode"),
         (6.6, 1.0, 2.8, 1.5, "#fff6e5", "#d98b00",
-         "Phase 3 — GOAL\nSignal-to-signal diffusion\nfor language / seq2seq\nof arbitrary length"),
+         "Phase 3 — FIRST VERSION\nSignal-to-signal diffusion:\nsynthetic tasks done,\nreal text still weak"),
     ]
     for x, y, w, h, face, edge, text in boxes:
         ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.05,rounding_size=0.15",
@@ -277,7 +277,7 @@ def fig_roadmap():
         ax.annotate("", xy=(x + 0.25, 1.75), xytext=(x - 0.15, 1.75),
                     arrowprops=dict(arrowstyle="->", lw=2, color="#5b6475"))
     ax.text(5, 0.35,
-            "Current code & experiments live entirely in Phase 1; they validate the continuous-time backbone the later phases need.",
+            "Main open work: exact match at unseen lengths, and generation quality on real text with the length left free.",
             ha="center", fontsize=9.5, color="#5b6475")
     fig.savefig(IMG / "roadmap.png"); plt.close(fig)
 
@@ -434,6 +434,42 @@ def fig_keys_vs_query():
     fig.tight_layout(); fig.savefig(IMG / "keys_vs_query.png"); plt.close(fig)
 
 
+def _text_scores(path, sampler=None):
+    r = json.loads((ROOT / "runs" / path).read_text())
+    return (r["samplers"][sampler] if sampler else r["sampled"])["bleu"]
+
+
+def fig_text_results():
+    """Real text: BLEU of each model, and one denoising step with the right or a shuffled source."""
+    sig = {"de": "text_density/samplers_model_de_query_nb32_norm1_T40_best.json",
+           "pt": "text_pt/samplers_model_pt_query_nb32_norm1_T40_best.json"}
+    # The Multi30k baselines have no result file in runs/; the values are the ones in README.md.
+    bars = [("signal,\nlength free", "#2a9d59", 1.0, _text_scores(sig["de"], "ddim_eta1"), _text_scores(sig["pt"], "ddim_eta1")),
+            ("signal,\nsnapping", "#2a9d59", 0.45, _text_scores(sig["de"], "renoise_snap_cfg2.0"),
+             _text_scores(sig["pt"], "renoise_snap_cfg2.0")),
+            ("masked\ncanvas", "#7b61c4", 1.0, 21.0, _text_scores("text_pt/gen_pt_masked_query_nb32_norm0_T40_s0.json")),
+            ("index\nmodel", "#1f77b4", 1.0, 27.5, _text_scores("text_pt/gen_pt_index_query_nb32_norm0_T40_s0.json"))]
+    fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.7), gridspec_kw={"width_ratios": [1, 1, 1.15]})
+    for ax, col, title in ((axes[0], 3, "Multi30k, English to German"), (axes[1], 4, "TED talks, English to Portuguese")):
+        for i, b in enumerate(bars):
+            unfiled = col == 3 and i >= 2
+            ax.bar(i, b[col], 0.62, color="white" if unfiled else b[1], alpha=b[2], edgecolor=b[1],
+                   hatch="///" if unfiled else None)
+            ax.text(i, b[col] + 0.5, f"{b[col]:.1f}", ha="center", fontsize=9)
+        ax.set_xticks(range(len(bars))); ax.set_xticklabels([b[0] for b in bars], fontsize=8)
+        ax.set_ylim(0, 31); ax.set_title(title, fontsize=10)
+    axes[0].set_ylabel("BLEU")
+    ax = axes[2]
+    for lang, name, colour in (("de", "German", "#2f6fdf"), ("pt", "Portuguese", "#d98b00")):
+        rows = json.loads((ROOT / "runs" / sig[lang]).read_text())["source_ablation"]
+        for key, style, label in (("right", "-", "right source"), ("shuffled", "--", "shuffled source")):
+            ax.plot([r["step"] for r in rows], [r[key] for r in rows], style, marker="o", ms=4, color=colour,
+                    label=f"{name}, {label}")
+    ax.set_xlabel("diffusion step (39 = almost pure noise)"); ax.set_ylabel("BLEU of one denoising step")
+    ax.set_title("One step from the noised true signal", fontsize=10); ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout(); fig.savefig(IMG / "text_results.png"); plt.close(fig)
+
+
 def fig_schedule():
     """PIC2 deadlines and the planned 2027 schedule, as in the progress report."""
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"]
@@ -460,5 +496,5 @@ if __name__ == "__main__":
     for fn in (fig_roadmap, fig_diffusion_sketch, fig_signal_diffusion,
                fig_task, fig_bayes_vs_K, fig_basis, fig_attention_compare, fig_conditioning,
                fig_training_curves, fig_compare_bars, fig_ablations, fig_cost, copy_existing,
-               fig_keys_vs_query, fig_schedule):
+               fig_keys_vs_query, fig_text_results, fig_schedule):
         fn(); print("done", fn.__name__)
