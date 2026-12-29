@@ -1,0 +1,97 @@
+{
+ "data": "data/multi30k",
+ "stage": "gen",
+ "model": "index",
+ "task": "de",
+ "src": "en",
+ "splits": "train,val,test_2016_flickr",
+ "vocab": 2000,
+ "max_len": 24,
+ "d": 128,
+ "nb": 32,
+ "steps": 60000,
+ "codec_steps": 2000,
+ "bs": 64,
+ "lr": 0.001,
+ "seed": 0,
+ "norm": 0,
+ "T": 40,
+ "tag": "",
+ "tskew": 1.0,
+ "srcmem": 0,
+ "load": "",
+ "density": "query",
+ "dropout": 0.0,
+ "ce_weight": 1.0,
+ "codec_layers": 2,
+ "sweep": 1,
+ "cfg_drop": 0.0,
+ "device": "cuda",
+ "out": "runs/text_density",
+ "sampled": {
+  "n": 830,
+  "token": 0.33702081892909275,
+  "exact": 0.043373493975903614,
+  "bleu": 27.48079651096435,
+  "bleu_shuffled_refs": 0.5389503689833267,
+  "by_len": {
+   "6-12": {
+    "token": 0.5018691588785047,
+    "exact": 0.1497584541062802,
+    "n": 207
+   },
+   "13-18": {
+    "token": 0.34462347911871094,
+    "exact": 0.012690355329949238,
+    "n": 394
+   },
+   "19+": {
+    "token": 0.2538060479666319,
+    "exact": 0.0,
+    "n": 229
+   }
+  }
+ },
+ "examples": [
+  [
+   " fans cheer as the band plays a song.",
+   " fans jubeln während die band ein lied spielt.",
+   " eine vansjung, während die eineatte spielt."
+  ],
+  [
+   " a black horse sticking its head through a fence trying to reach the grass.",
+   " ein schwarzes pferd steckt seinen kopf durch einen zaun und versucht, an das gras zu kommen.",
+   " ein dunkelhäutigeriger ste läuft und versucht, seine zielt herricht zu erher."
+  ],
+  [
+   " a man and two girls show off a fish while holding fishing poles in front of a body of water.",
+   " ein mann und zwei mädchen mit angelruten vor einem gewässer halten einen fisch hoch.",
+   " ein mann und zwei mädchen zeigen einen fisch hoch, während sie an einem geworangen händen."
+  ],
+  [
+   " a woman, wearing a yellow apron, is taking the lid off of a large pot.",
+   " eine frau in einer gelben schürze nimmt den deckel von einem großen topf.",
+   " eine frau mit einer gelben schürze bringt gegen von einem lüwenden fotel."
+  ],
+  [
+   " a man riding his bike up the ramp.",
+   " ein mann fährt sein fahrrad die rampe hoch.",
+   " ein mann fährt mit seinem fahrrad die rampe."
+  ],
+  [
+   " an army officer is inspecting something.",
+   " ein armeeoffizier inspiziert etwas.",
+   " ein arme stirnband untersuchen etwas zu."
+  ],
+  [
+   " a man sitting on a bench under a large tree.",
+   " ein mann sitzt auf einer bank unter einem großen baum.",
+   " ein mann sitzt auf einer bank unter einem großen baum."
+  ],
+  [
+   " a man wearing black and white stripes is trying to stop a horse.",
+   " ein mann in schwarz-weiß gestreifter kleidung versucht, ein pferd anzuhalten.",
+   " ein mann in schwarz-weißer streifen versucht, einen stop zu stür."
+  ]
+ ]
+}
