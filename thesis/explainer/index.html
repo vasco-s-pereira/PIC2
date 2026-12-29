@@ -134,7 +134,7 @@
   <li><b>Phase&nbsp;1 (classifier):</b> continuous attention matches softmax within about 1 point (0.860 vs 0.864, ceiling 0.869) and is 6× faster at \(K=2048\). It fails when the number of basis functions equals the length (§6.3).</li>
   <li><b>Signal pipeline (synthetic seq2seq):</b> three-seed content accuracy 0.940 ± 0.010 on reverse, 1.000 ± 0.000 on stretch and 0.950 ± 0.005 on motif, read from one denoised signal at lengths 16–40. Exact match at the unseen length 40 is low (0.073 ± 0.017 on motif), and the diagnosis puts that loss in the denoiser.</li>
   <li><b>Form of the attention:</b> the exact ∞-former form, with keys, matches the query-only form whenever training converges. Seven variants of the attention, codec and grid were tested, and none closes the length-40 gap (§8).</li>
-  <li><b>New, real text (one seed):</b> on short translation pairs the codec reconstructs every test sentence, but generation is weak. With the length left free the signal model reaches 12.2 BLEU on English→German and 2.6 on English→Portuguese. The index model reaches 11.4 on Portuguese, and 27.5<b>†</b> on German (§10).</li>
+  <li><b>New, real text (one seed):</b> on short translation pairs the codec reconstructs every test sentence, but generation is weak. With the length left free the signal model reaches 12.2 BLEU on English→German and 2.6 on English→Portuguese. The index model reaches 11.4 on Portuguese, and 27.5 on German (§10).</li>
   <li><b>New, a caveat:</b> the sampler with the best BLEU (18.0 and 6.0) needs the output length <i>during</i> denoising, so it gives up the property the thesis is about (§10.4).</li>
   <li><b>Correction:</b> the length-cued runs <i>do</i> train on length 40, because the length head must see every length it predicts. Earlier write-ups said the opposite (§7).</li>
   <li><b>PIC2:</b> the 21-page progress report is on Overleaf. It is due on 15 January 2027 through MEICapp, with a public presentation of at most 20 minutes before 5 February; the dissertation runs until October 2027 (§14).</li>
@@ -668,7 +668,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <h3 id="text-results">10.3 Results</h3>
 <figure>
   <img src="img/text_results.png" alt="BLEU on Multi30k and TED for the signal model and two baselines, and BLEU of one denoising step against noise level">
-  <figcaption><b>Figure 18.</b> Left and middle: BLEU on the test sentences, one seed, reference length given. Hatched bars are the <b>†</b> values. Right: BLEU of a single denoising step that starts from the true signal plus noise, with the right source sentence or another one.</figcaption>
+  <figcaption><b>Figure 18.</b> Left and middle: BLEU on the test sentences, one seed, reference length given. Right: BLEU of a single denoising step that starts from the true signal plus noise, with the right source sentence or another one.</figcaption>
 </figure>
 <table>
   <tr><th rowspan="2">Model</th><th rowspan="2">Length free until the end?</th><th colspan="2">German</th><th colspan="2">Portuguese</th></tr>
@@ -678,13 +678,13 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <tr><td><span class="diff">Signal</span>, token snapping</td><td>no</td><td class="num">16.5</td><td class="num">0.315</td><td class="num">5.3</td><td class="num">0.197</td></tr>
   <tr><td><span class="diff">Signal</span>, snapping, re-noising</td><td>no</td><td class="num">17.6</td><td class="num">0.318</td><td class="num">5.5</td><td class="num">0.195</td></tr>
   <tr><td><span class="diff">Signal</span>, snapping, re-noising, guidance 2.0</td><td>no</td><td class="num">18.0</td><td class="num">0.319</td><td class="num">6.0</td><td class="num">0.203</td></tr>
-  <tr><td>Masked canvas</td><td>no</td><td class="num">21.0<b>†</b></td><td class="num">–</td><td class="num">6.2</td><td class="num">0.206</td></tr>
-  <tr><td>Index model</td><td>no</td><td class="num">27.5<b>†</b></td><td class="num">–</td><td class="num">11.4</td><td class="num">0.178</td></tr>
+  <tr><td>Masked canvas</td><td>no</td><td class="num">21.0</td><td class="num">0.353</td><td class="num">6.2</td><td class="num">0.206</td></tr>
+  <tr><td>Index model</td><td>no</td><td class="num">27.5</td><td class="num">0.337</td><td class="num">11.4</td><td class="num">0.178</td></tr>
   <tr><td>Index model, dropout 0.1</td><td>no</td><td class="num">–</td><td class="num">–</td><td class="num">15.8</td><td class="num">0.218</td></tr>
 </table>
-<p><b>†</b> The German baselines come from the table in <code>README.md</code>; their result files are not in the repository. Rerun them before quoting them. All other values come from <code>runs/text_density</code> and <code>runs/text_pt</code>.</p>
+<p>Source: the result files in <code>runs/text_density</code> (German) and <code>runs/text_pt</code> (Portuguese).</p>
 <ul>
-  <li><b>The index model is clearly ahead</b> on both datasets.</li>
+  <li><b>The index model has clearly the best BLEU</b> on both datasets. The masked canvas has slightly higher token accuracy, which counts only tokens in exactly the right position.</li>
   <li><b>The signal model matches the masked canvas only on Portuguese, and only with snapping</b> (6.0 against 6.2). With the length free it scores 2.6.</li>
   <li><b>Portuguese is harder for every model.</b> The number of training pairs is similar, so the more varied text of the talks is the likely reason. This was not tested directly.</li>
   <li><b>Overfitting matters.</b> Without dropout, the index model's training loss on Portuguese reached 0.000. Dropout 0.1 raised its BLEU from 11.4 to 15.8. The signal model and the masked canvas have not been rerun with dropout, so compare them with the 11.4.</li>
@@ -729,7 +729,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
   <li><b>Compression.</b> \(N_b=32\) is larger than any sentence used.</li>
   <li><b>Which sampler is best.</b> Samplers were compared on the test set, with one seed. Differences such as 17.6 against 18.0 mean nothing yet.</li></ul></div>
 <div class="card"><h4>Next steps, in order</h4><ol>
-  <li>Rerun the German baselines and save their result files. Rerun the signal model and the masked canvas with dropout 0.1.</li>
+  <li>Rerun the signal model and the masked canvas with dropout 0.1.</li>
   <li>Choose the sampler and the checkpoint on the validation set.</li>
   <li>Try snapping on a fixed internal grid (§10.4).</li>
   <li>Use \(N_b\) smaller than the longest sentence, to test real compression.</li>
@@ -905,7 +905,7 @@ y = F.scaled_dot_product_attention(q, k, v, dropout_p=..., is_causal=False)</cod
 <details><summary>"Is \(t_i=i/K\) a sensible notion of time for text?"</summary>
 <p>It is the main risk. Inserting a word shifts every later token in time. The pilot shows that the codec can reconstruct short sentences, but with more basis functions than tokens, so it does not settle the question. The next tests are fewer basis functions and readout at other lengths (§10.6).</p></details>
 <details><summary>"Does it work on real text?"</summary>
-<p>Not well yet. In a one-seed pilot on short sentences, the codec is perfect, but generation reaches 12.2 BLEU on German and 2.6 on Portuguese with the length free. An index model of similar size reaches 11.4 on Portuguese. The model does use the source, and the loss is in the denoiser's prediction from high noise, the same place as in the synthetic tasks (§10.5).</p></details>
+<p>Not well yet. In a one-seed pilot on short sentences, the codec is perfect, but generation reaches 12.2 BLEU on German and 2.6 on Portuguese with the length free. An index model of similar size reaches 27.5 and 11.4. The model does use the source, and the loss is in the denoiser's prediction from high noise, the same place as in the synthetic tasks (§10.5).</p></details>
 <details><summary>"Your best text score uses token snapping. Is the length still free?"</summary>
 <p>No. Snapping decodes to tokens at every step, so it needs the length from the start. That is why the page reports length-free scores separately (§10.4).</p></details>
 <details><summary>"Three seeds is very few."</summary>

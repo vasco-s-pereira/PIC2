@@ -443,18 +443,17 @@ def fig_text_results():
     """Real text: BLEU of each model, and one denoising step with the right or a shuffled source."""
     sig = {"de": "text_density/samplers_model_de_query_nb32_norm1_T40_best.json",
            "pt": "text_pt/samplers_model_pt_query_nb32_norm1_T40_best.json"}
-    # The Multi30k baselines have no result file in runs/; the values are the ones in README.md.
     bars = [("signal,\nlength free", "#2a9d59", 1.0, _text_scores(sig["de"], "ddim_eta1"), _text_scores(sig["pt"], "ddim_eta1")),
             ("signal,\nsnapping", "#2a9d59", 0.45, _text_scores(sig["de"], "renoise_snap_cfg2.0"),
              _text_scores(sig["pt"], "renoise_snap_cfg2.0")),
-            ("masked\ncanvas", "#7b61c4", 1.0, 21.0, _text_scores("text_pt/gen_pt_masked_query_nb32_norm0_T40_s0.json")),
-            ("index\nmodel", "#1f77b4", 1.0, 27.5, _text_scores("text_pt/gen_pt_index_query_nb32_norm0_T40_s0.json"))]
+            ("masked\ncanvas", "#7b61c4", 1.0, _text_scores("text_density/gen_de_masked_query_nb32_norm0_T40_s0.json"),
+             _text_scores("text_pt/gen_pt_masked_query_nb32_norm0_T40_s0.json")),
+            ("index\nmodel", "#1f77b4", 1.0, _text_scores("text_density/gen_de_index_query_nb32_norm0_T40_s0.json"),
+             _text_scores("text_pt/gen_pt_index_query_nb32_norm0_T40_s0.json"))]
     fig, axes = plt.subplots(1, 3, figsize=(12.5, 3.7), gridspec_kw={"width_ratios": [1, 1, 1.15]})
     for ax, col, title in ((axes[0], 3, "Multi30k, English to German"), (axes[1], 4, "TED talks, English to Portuguese")):
         for i, b in enumerate(bars):
-            unfiled = col == 3 and i >= 2
-            ax.bar(i, b[col], 0.62, color="white" if unfiled else b[1], alpha=b[2], edgecolor=b[1],
-                   hatch="///" if unfiled else None)
+            ax.bar(i, b[col], 0.62, color=b[1], alpha=b[2])
             ax.text(i, b[col] + 0.5, f"{b[col]:.1f}", ha="center", fontsize=9)
         ax.set_xticks(range(len(bars))); ax.set_xticklabels([b[0] for b in bars], fontsize=8)
         ax.set_ylim(0, 31); ax.set_title(title, fontsize=10)
